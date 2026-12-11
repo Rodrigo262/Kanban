@@ -1,0 +1,94 @@
+# Requests for the REST Client (VS Code) or the HTTP client in Rider / Visual Studio.
+# Run them in order: each request uses ids returned by the previous ones.
+@baseUrl = http://localhost:5001
+
+### List boards
+GET {{baseUrl}}/api/boards
+
+### Create a board
+# @name board
+POST {{baseUrl}}/api/boards
+Content-Type: application/json
+
+{ "name": "Sprint 1" }
+
+### Get the board with columns and cards
+GET {{baseUrl}}/api/boards/{{board.response.body.$.id}}
+
+### Rename the board
+PUT {{baseUrl}}/api/boards/{{board.response.body.$.id}}
+Content-Type: application/json
+
+{ "name": "Sprint 1 (renamed)" }
+
+### Create column "To do"
+# @name todo
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns
+Content-Type: application/json
+
+{ "title": "To do" }
+
+### Create column "Done"
+# @name done
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns
+Content-Type: application/json
+
+{ "title": "Done" }
+
+### Rename a column
+PUT {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns/{{todo.response.body.$.id}}
+Content-Type: application/json
+
+{ "title": "Backlog" }
+
+### Move "Done" to the first position
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns/{{done.response.body.$.id}}/move
+Content-Type: application/json
+
+{ "position": 0 }
+
+### Create a card
+# @name card
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns/{{todo.response.body.$.id}}/cards
+Content-Type: application/json
+
+{ "title": "Login", "description": "JWT login form" }
+
+### Get the card
+GET {{baseUrl}}/api/boards/{{board.response.body.$.id}}/cards/{{card.response.body.$.id}}
+
+### Move the card to "Done" (version 1 -> 2)
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/cards/{{card.response.body.$.id}}/move
+Content-Type: application/json
+
+{ "columnId": "{{done.response.body.$.id}}", "position": 0, "version": 1 }
+
+### Move it again with the stale version 1 -> 409 Conflict
+POST {{baseUrl}}/api/boards/{{board.response.body.$.id}}/cards/{{card.response.body.$.id}}/move
+Content-Type: application/json
+
+{ "columnId": "{{todo.response.body.$.id}}", "position": 0, "version": 1 }
+
+### Edit the card (current version 2)
+PUT {{baseUrl}}/api/boards/{{board.response.body.$.id}}/cards/{{card.response.body.$.id}}
+Content-Type: application/json
+
+{ "title": "Login page", "description": "JWT login form", "version": 2 }
+
+### Empty title -> 400 Problem Details
+POST {{baseUrl}}/api/boards
+Content-Type: application/json
+
+{ "name": "" }
+
+### Unknown board -> 404 Problem Details
+GET {{baseUrl}}/api/boards/00000000-0000-0000-0000-000000000000
+
+### Delete the card
+DELETE {{baseUrl}}/api/boards/{{board.response.body.$.id}}/cards/{{card.response.body.$.id}}
+
+### Delete a column (and its cards)
+DELETE {{baseUrl}}/api/boards/{{board.response.body.$.id}}/columns/{{todo.response.body.$.id}}
+
+### Delete the board
+DELETE {{baseUrl}}/api/boards/{{board.response.body.$.id}}
