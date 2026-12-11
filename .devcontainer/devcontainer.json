@@ -1,0 +1,21 @@
+{
+  "name": "Kanban",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:1-9.0",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "22" },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {}
+  },
+  "forwardPorts": [5173, 5001, 15672, 8025],
+  "portsAttributes": {
+    "5173": { "label": "Web" },
+    "5001": { "label": "Boards API" },
+    "15672": { "label": "RabbitMQ UI" },
+    "8025": { "label": "Mailpit" }
+  },
+  "postCreateCommand": "dotnet restore && cd web && npm ci",
+  "customizations": {
+    "vscode": {
+      "extensions": ["ms-dotnettools.csdevkit", "ms-azuretools.vscode-docker", "oxc.oxc-vscode"]
+    }
+  }
+}
