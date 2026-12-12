@@ -38,9 +38,12 @@ function findColumn(columns: Column[], id: UniqueIdentifier) {
  * follows the pointer across columns; on drop the final place is sent to the API.
  */
 export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardViewProps) {
-  const [draft, setDraft] = useState<Column[] | null>(null)
+  // Local copy of the columns while dragging. After the drop it is kept only until
+  // the cache has a newer board (the optimistic move); keeping it until then avoids
+  // a frame where the card jumps back to the column it came from.
+  const [draft, setDraft] = useState<{ base: Board; columns: Column[] } | null>(null)
   const [activeId, setActiveId] = useState<string | null>(null)
-  const columns = draft ?? board.columns
+  const columns = draft && (activeId !== null || draft.base === board) ? draft.columns : board.columns
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -51,34 +54,38 @@ export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardVi
 
   const handleDragStart = ({ active }: DragStartEvent) => {
     setActiveId(String(active.id))
-    setDraft(board.columns)
+    setDraft({ base: board, columns: board.columns })
   }
 
   // Moves the card into another column as soon as the pointer is over it.
   const handleDragOver = ({ active, over }: DragOverEvent) => {
     if (!over) return
-    setDraft((current) => {
-      if (!current) return current
+    setDraft((draft) => {
+      if (!draft) return draft
+      const current = draft.columns
       const from = findColumn(current, active.id)
       const to = findColumn(current, over.id)
-      if (!from || !to || from.id === to.id) return current
+      if (!from || !to || from.id === to.id) return draft
 
       const card = from.cards.find((c) => c.id === active.id)!
       const overIndex = to.cards.findIndex((c) => c.id === over.id)
       const index = overIndex >= 0 ? overIndex : to.cards.length
 
-      return current.map((column) => {
-        if (column.id === from.id) return { ...column, cards: column.cards.filter((c) => c.id !== card.id) }
-        if (column.id === to.id) return { ...column, cards: column.cards.toSpliced(index, 0, card) }
-        return column
-      })
+      return {
+        ...draft,
+        columns: current.map((column) => {
+          if (column.id === from.id) return { ...column, cards: column.cards.filter((c) => c.id !== card.id) }
+          if (column.id === to.id) return { ...column, cards: column.cards.toSpliced(index, 0, card) }
+          return column
+        }),
+      }
     })
   }
 
   const handleDragEnd = ({ active, over }: DragEndEvent) => {
     const cardId = String(active.id)
     const original = locateCard(board, cardId)
-    let finalColumns = draft ?? board.columns
+    let finalColumns = columns
 
     const column = findColumn(finalColumns, cardId)
     if (over && column) {
@@ -91,15 +98,17 @@ export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardVi
       }
     }
 
-    setDraft(null)
     setActiveId(null)
-    if (!over || !original) return
-
-    const target = findColumn(finalColumns, cardId)!
-    const position = target.cards.findIndex((c) => c.id === cardId)
-    if (target.id !== original.columnId || position !== original.position) {
-      onMoveCard({ cardId, columnId: target.id, position }, original.card.version)
+    const target = over && original ? findColumn(finalColumns, cardId) : undefined
+    const position = target ? target.cards.findIndex((c) => c.id === cardId) : -1
+    if (!original || !target || (target.id === original.columnId && position === original.position)) {
+      setDraft(null)
+      return
     }
+
+    // Show the final place until the optimistic update replaces `board`.
+    setDraft({ base: board, columns: finalColumns })
+    onMoveCard({ cardId, columnId: target.id, position }, original.card.version)
   }
 
   const handleDragCancel = () => {

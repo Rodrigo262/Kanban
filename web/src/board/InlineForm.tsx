@@ -50,8 +50,7 @@ export function InlineForm({ tone = 'quiet', openLabel, submitLabel, inputLabel,
     setSaving(true)
     try {
       await onSubmit(value.trim())
-      setValue('')
-      setError(null)
+      close()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Saving failed. Try again.')
     } finally {

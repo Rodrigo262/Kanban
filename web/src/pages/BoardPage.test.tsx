@@ -20,7 +20,7 @@ describe('BoardPage', () => {
     expect(within(column('Done')).queryAllByRole('heading', { level: 3 })).toHaveLength(0)
   })
 
-  it('adds a card at the end of a column', async () => {
+  it('adds a card at the end of a column and closes the form', async () => {
     server.use(
       http.get('*/api/boards/b1', () => HttpResponse.json(sampleBoard())),
       http.post('*/api/boards/b1/columns/done/cards', async ({ request }) => {
@@ -36,6 +36,8 @@ describe('BoardPage', () => {
     await user.type(within(column('Done')).getByRole('textbox', { name: 'Card title' }), 'Cookie banner{Enter}')
 
     expect(await within(column('Done')).findByRole('heading', { level: 3, name: 'Cookie banner' })).toBeInTheDocument()
+    expect(within(column('Done')).queryByRole('textbox', { name: 'Card title' })).not.toBeInTheDocument()
+    expect(within(column('Done')).getByRole('button', { name: 'Add a card' })).toBeInTheDocument()
   })
 
   it('shows the API validation message when a card cannot be added', async () => {
@@ -53,6 +55,7 @@ describe('BoardPage', () => {
     await user.type(within(column('To do')).getByRole('textbox', { name: 'Card title' }), 'Too long{Enter}')
 
     expect(await within(column('To do')).findByRole('alert')).toHaveTextContent('Card title must be at most 200 characters.')
+    expect(within(column('To do')).getByRole('textbox', { name: 'Card title' })).toHaveValue('Too long')
   })
 
   it('adds a column after the last one', async () => {
