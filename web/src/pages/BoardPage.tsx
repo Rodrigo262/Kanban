@@ -1,0 +1,67 @@
+import { useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { useAddCard, useAddColumn, useBoard, useMoveCard } from '../api/queries'
+import { BoardView } from '../board/BoardView'
+
+export function BoardPage() {
+  const { boardId = '' } = useParams()
+  const board = useBoard(boardId)
+  const addColumn = useAddColumn(boardId)
+  const addCard = useAddCard(boardId)
+  const [notice, setNotice] = useState<string | null>(null)
+  const moveCard = useMoveCard(boardId, () =>
+    setNotice('Someone else moved this card first. The board now shows their change.'),
+  )
+
+  return (
+    <main className="min-h-dvh">
+      <header className="px-6 pt-8 pb-6 sm:px-10">
+        <Link to="/" className="text-sm text-ink-soft hover:text-pen">
+          All boards
+        </Link>
+        <h1 className="mt-1 font-condensed text-5xl leading-none font-extrabold sm:text-6xl">
+          {board.data?.name ?? ' '}
+        </h1>
+      </header>
+
+      {notice ? (
+        <div
+          role="status"
+          className="mx-6 mb-4 flex max-w-xl items-start justify-between gap-4 rounded-[3px] bg-warn-bg px-4 py-3 text-sm text-warn-ink sm:mx-10"
+        >
+          <p>{notice}</p>
+          <button type="button" onClick={() => setNotice(null)} className="font-medium underline">
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
+      {board.isPending ? <p className="px-6 text-ink-soft sm:px-10">Loading board…</p> : null}
+      {board.isError ? (
+        <p role="alert" className="px-6 text-rule-red sm:px-10">
+          The board could not be loaded: {board.error.message}
+        </p>
+      ) : null}
+
+      {board.data ? (
+        <BoardView
+          board={board.data}
+          onMoveCard={(move, version) => {
+            setNotice(null)
+            moveCard.mutate(
+              { move, version },
+              {
+                onError: (error) => {
+                  if (!('status' in error) || error.status !== 409)
+                    setNotice(`The card could not be moved: ${error.message}`)
+                },
+              },
+            )
+          }}
+          onAddCard={(columnId, title) => addCard.mutateAsync({ columnId, title })}
+          onAddColumn={(title) => addColumn.mutateAsync(title)}
+        />
+      ) : null}
+    </main>
+  )
+}

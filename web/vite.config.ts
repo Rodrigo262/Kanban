@@ -1,7 +1,16 @@
+import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
+// In development the API is reached through this proxy, so the browser only
+// talks to one origin (the same setup Nginx provides in docker compose).
+const apiUrl = process.env.API_URL ?? 'http://localhost:5001'
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
+  server: {
+    // 5173 is taken by the web container of docker compose.
+    port: 5174,
+    proxy: { '/api': apiUrl },
+  },
 })
