@@ -27,6 +27,15 @@ export interface Board {
   columns: Column[]
 }
 
+/** A line of a board's history, from Activity.Api. */
+export interface ActivityEntry {
+  id: string
+  type: string
+  summary: string
+  cardId: string | null
+  occurredAt: string
+}
+
 export interface ProblemDetails {
   title?: string
   detail?: string

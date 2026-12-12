@@ -1,4 +1,4 @@
-import type { Board, BoardSummary, Card, Column, ProblemDetails } from './types'
+import type { ActivityEntry, Board, BoardSummary, Card, Column, ProblemDetails } from './types'
 
 /** A non-2xx response from the API, carrying its Problem Details body when there is one. */
 export class ApiError extends Error {
@@ -43,4 +43,6 @@ export const api = {
     request<Card>(`/boards/${boardId}/columns/${columnId}/cards`, { method: 'POST', body: { title } }),
   moveCard: (boardId: string, cardId: string, move: { columnId: string; position: number; version: number }) =>
     request<Card>(`/boards/${boardId}/cards/${cardId}/move`, { method: 'POST', body: move }),
+  // Served by Activity.Api; the proxy routes /api/activity there.
+  activity: (boardId: string) => request<ActivityEntry[]>(`/activity/boards/${boardId}?limit=30`),
 }

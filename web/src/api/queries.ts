@@ -8,12 +8,22 @@ export const boardKeys = {
   detail: (boardId: string) => ['boards', boardId] as const,
 }
 
+export const activityKeys = {
+  board: (boardId: string) => ['activity', boardId] as const,
+}
+
+export const moveCardKey = (boardId: string) => ['moveCard', boardId] as const
+
 export function useBoards() {
   return useQuery({ queryKey: boardKeys.all, queryFn: api.listBoards })
 }
 
 export function useBoard(boardId: string) {
   return useQuery({ queryKey: boardKeys.detail(boardId), queryFn: () => api.getBoard(boardId) })
+}
+
+export function useActivity(boardId: string) {
+  return useQuery({ queryKey: activityKeys.board(boardId), queryFn: () => api.activity(boardId) })
 }
 
 export function useCreateBoard() {
@@ -62,6 +72,7 @@ export function useMoveCard(boardId: string, onConflict: (error: ApiError) => vo
   const key = boardKeys.detail(boardId)
 
   return useMutation({
+    mutationKey: moveCardKey(boardId),
     mutationFn: ({ move, version }: { move: CardMove; version: number }) =>
       api.moveCard(boardId, move.cardId, { columnId: move.columnId, position: move.position, version }),
     onMutate: async ({ move }) => {

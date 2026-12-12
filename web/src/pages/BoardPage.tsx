@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { ActivityPanel } from '../activity/ActivityPanel'
 import { useAddCard, useAddColumn, useBoard, useMoveCard } from '../api/queries'
 import { BoardView } from '../board/BoardView'
+import { useBoardEvents } from '../realtime/useBoardEvents'
 
 export function BoardPage() {
   const { boardId = '' } = useParams()
   const board = useBoard(boardId)
+  const liveStatus = useBoardEvents(boardId)
   const addColumn = useAddColumn(boardId)
   const addCard = useAddCard(boardId)
   const [notice, setNotice] = useState<string | null>(null)
@@ -44,23 +47,30 @@ export function BoardPage() {
       ) : null}
 
       {board.data ? (
-        <BoardView
-          board={board.data}
-          onMoveCard={(move, version) => {
-            setNotice(null)
-            moveCard.mutate(
-              { move, version },
-              {
-                onError: (error) => {
-                  if (!('status' in error) || error.status !== 409)
-                    setNotice(`The card could not be moved: ${error.message}`)
-                },
-              },
-            )
-          }}
-          onAddCard={(columnId, title) => addCard.mutateAsync({ columnId, title })}
-          onAddColumn={(title) => addColumn.mutateAsync(title)}
-        />
+        <div className="flex flex-col lg:flex-row">
+          <div className="min-w-0 flex-1">
+            <BoardView
+              board={board.data}
+              onMoveCard={(move, version) => {
+                setNotice(null)
+                moveCard.mutate(
+                  { move, version },
+                  {
+                    onError: (error) => {
+                      if (!('status' in error) || error.status !== 409)
+                        setNotice(`The card could not be moved: ${error.message}`)
+                    },
+                  },
+                )
+              }}
+              onAddCard={(columnId, title) => addCard.mutateAsync({ columnId, title })}
+              onAddColumn={(title) => addColumn.mutateAsync(title)}
+            />
+          </div>
+          <div className="px-6 pb-10 sm:px-10 lg:pt-2 lg:pr-10 lg:pl-0">
+            <ActivityPanel boardId={boardId} status={liveStatus} />
+          </div>
+        </div>
       ) : null}
     </main>
   )

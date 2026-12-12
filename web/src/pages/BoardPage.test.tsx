@@ -71,8 +71,9 @@ describe('BoardPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Add a column' }))
     await user.type(screen.getByRole('textbox', { name: 'Column title' }), 'Doing{Enter}')
 
-    const headings = await screen.findAllByRole('heading', { level: 2 })
-    expect(headings.map((h) => h.textContent)).toEqual(['To do', 'Done', 'Doing'])
+    await screen.findByRole('region', { name: 'Doing' })
+    const columns = screen.getAllByRole('region').map((r) => within(r).getByRole('heading', { level: 2 }).textContent)
+    expect(columns).toEqual(['To do', 'Done', 'Doing'])
   })
 
   it('shows a not found message for an unknown board', async () => {
