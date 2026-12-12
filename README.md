@@ -4,9 +4,10 @@ Tablero Kanban colaborativo en tiempo real: frontend en React y microservicios e
 
 ## Estado
 
-**Semana 1 terminada:** `Boards.Api` con EF Core y PostgreSQL, API REST de tableros, columnas y tarjetas, bloqueo optimista (409 al mover con una versión antigua), tests unitarios del dominio y tests de integración con Testcontainers. El frontend todavía es una página provisional.
+- **Semana 1:** `Boards.Api` con EF Core y PostgreSQL, API REST de tableros, columnas y tarjetas, bloqueo optimista (409 al mover con una versión antigua), tests unitarios del dominio y tests de integración con Testcontainers.
+- **Semana 2:** frontend en React con la lista de tableros y el tablero con drag & drop (dnd-kit), actualizaciones optimistas que se deshacen si la API responde con error o conflicto, y tests de componentes con Vitest.
 
-Próximas semanas: frontend con drag & drop (2), RabbitMQ con Outbox, Activity.Api y Realtime.Hub (3), Identity, Gateway y Notifications (4), Playwright y demo (5).
+Próximas semanas: RabbitMQ con Outbox, Activity.Api y Realtime.Hub (3), Identity, Gateway y Notifications (4), Playwright y demo (5).
 
 ## Arrancar
 
@@ -24,6 +25,16 @@ docker compose up --build
 | Mailpit | http://localhost:8025 |
 
 Las migraciones se aplican solas al arrancar (`Database:MigrateOnStartup`, activo en Development y en el compose).
+
+## Frontend
+
+SPA en React 19 + TypeScript con Vite, TanStack Query, React Router, dnd-kit y Tailwind CSS. Llama a la API en su propio origen (`/api`): en desarrollo la reenvía el proxy de Vite a `http://localhost:5001` (se puede cambiar con `API_URL`) y en Docker la reenvía Nginx a `boards-api`, así que no hace falta CORS.
+
+- **Tableros:** lista de tableros y formulario para crear uno.
+- **Tablero:** columnas y tarjetas, formularios para añadir columnas y tarjetas, y arrastrar tarjetas dentro de una columna o entre columnas, con ratón, táctil o teclado (espacio o Enter para coger la tarjeta, flechas para moverla entre columnas y dentro de una columna, espacio o Enter para soltarla, Escape para cancelar).
+- **Movimiento optimista:** la tarjeta se mueve al soltarla y se envía la versión que tenía. Si la API responde 409, vuelve a su sitio, el tablero se recarga y aparece un aviso.
+
+Diseño: tarjetas como fichas de archivo (línea roja bajo el título, renglones azules en la descripción) sobre un fondo gris azulado, con Archivo como única tipografía, condensada en los títulos.
 
 ## API de Boards
 
@@ -78,7 +89,8 @@ También hay un archivo [`Boards.Api.http`](src/Boards.Api/Boards.Api.http) con 
 docker compose up -d postgres   # PostgreSQL para dotnet run
 dotnet run --project src/Boards.Api
 dotnet test                      # unitarios + integración (necesita Docker para Testcontainers)
-cd web && npm install && npm run dev
+cd web && npm install && npm run dev   # http://localhost:5174, con la API en marcha
+cd web && npm test                     # tests de componentes
 ```
 
 Para crear una migración: `dotnet tool restore` y después `dotnet ef migrations add <Nombre> -p src/Boards.Api -o Infrastructure/Migrations`.
@@ -87,5 +99,6 @@ Para crear una migración: `dotnet tool restore` y después `dotnet ef migration
 | --- | --- |
 | `tests/Boards.UnitTests` | Reglas del dominio con xUnit + Shouldly: posiciones, movimientos, validaciones y versiones |
 | `tests/Boards.IntegrationTests` | Endpoints con `WebApplicationFactory` contra PostgreSQL en Testcontainers: CRUD, 400, 404 y 409 |
+| `web/src/**/*.test.ts(x)` | Vitest + Testing Library + MSW: lista de tableros, tablero, formularios, cálculo de movimientos y deshacer el movimiento optimista ante un 409 |
 
 También se puede abrir en GitHub Codespaces o en un Dev Container (`.devcontainer/`).
