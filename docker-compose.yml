@@ -28,7 +28,7 @@ services:
     build: { context: ., dockerfile: src/Boards.Api/Dockerfile }
     ports: ["5001:8080"]
     environment:
-      ConnectionStrings__Boards: Host=postgres;Database=boards;Username=kanban;Password=kanban
+      ConnectionStrings__Boards: Host=postgres;Database=boards;Username=kanban;Password=kanban;GSS Encryption Mode=Disable
       ConnectionStrings__RabbitMQ: amqp://guest:guest@rabbitmq:5672
       Database__MigrateOnStartup: "true"
     depends_on:
