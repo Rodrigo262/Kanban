@@ -1,3 +1,4 @@
+using BuildingBlocks.Outbox;
 using Boards.Api.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -49,5 +50,7 @@ public sealed class BoardsDbContext(DbContextOptions<BoardsDbContext> options) :
             card.Property(c => c.Version).IsConcurrencyToken();
             card.HasIndex(c => new { c.ColumnId, c.Position });
         });
+
+        modelBuilder.AddOutbox();
     }
 }

@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using Boards.Api.Application;
 using Boards.Api.Endpoints;
 using Boards.Api.Infrastructure;
@@ -8,6 +9,8 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddBoardsDatabase(builder.Configuration);
 builder.Services.AddScoped<IBoardService, BoardService>();
+builder.Services.AddRabbitMq();
+builder.Services.AddOutboxDispatcher<BoardsDbContext>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 builder.Services.AddOpenApi();
