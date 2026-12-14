@@ -1,6 +1,12 @@
 # Kanban
 
+[![CI](https://github.com/Rodrigo262/Kanban/actions/workflows/ci.yml/badge.svg)](https://github.com/Rodrigo262/Kanban/actions/workflows/ci.yml)
+
 Tablero Kanban colaborativo en tiempo real: frontend en React y microservicios en ASP.NET Core, con Docker, RabbitMQ y testing. Todo el stack es gratuito y se ejecuta en local.
+
+![Dos navegadores con el mismo tablero: Ana mueve una tarjeta y Bea la ve moverse al instante, y al revés](docs/demo.gif)
+
+*Ana (izquierda) y Bea (derecha) tienen abierto el mismo tablero. Lo que mueve una aparece al momento en el navegador de la otra, junto con su entrada en el panel de actividad.*
 
 ## Estado
 
@@ -9,7 +15,9 @@ Tablero Kanban colaborativo en tiempo real: frontend en React y microservicios e
 - **Mensajería y tiempo real:** `Boards.Api` publica cada cambio en RabbitMQ con un Outbox transaccional; `Activity.Api` guarda el historial de cada tablero y `Realtime.Hub` lo reenvía por SignalR, de modo que el tablero y el panel de actividad se actualizan solos en todas las pestañas que lo tienen abierto. Tests de mensajería con RabbitMQ en Testcontainers.
 - **Usuarios y colaboración:** cuentas con `Identity.Api` (registro, login, JWT y refresh tokens rotatorios), un `Gateway` con YARP como única entrada (valida el token y limita peticiones), tableros compartidos con miembros, asignación de tarjetas con email al asignado (`Notifications.Worker` + Mailpit), edición de tarjetas con aviso de conflicto (409) en la web y tests de arquitectura con NetArchTest.
 
-Pendiente: tests end-to-end con Playwright, datos de ejemplo (seed) y demo. Fuera del plan de momento: comentarios en tarjetas y avatares de quién está conectado al tablero.
+- **Demo y tests end-to-end:** datos de ejemplo que se cargan solos al arrancar, tests con Playwright contra todo el stack en Docker (incluido el de dos navegadores: una mueve una tarjeta y la otra la ve moverse), un job de CI que los ejecuta en cada push y el GIF de arriba, grabado con un script.
+
+Fuera del plan de momento: comentarios en tarjetas y avatares de quién está conectado al tablero.
 
 ## Arrancar
 
@@ -17,7 +25,16 @@ Pendiente: tests end-to-end con Playwright, datos de ejemplo (seed) y demo. Fuer
 docker compose up --build
 ```
 
-Abre http://localhost:5173 y crea una cuenta. Para probar la colaboración, crea una segunda cuenta en otra ventana de incógnito, añádela al tablero desde «People» por su email y asígnale una tarjeta: el email llega a Mailpit.
+Abre http://localhost:5173 y entra con una de las cuentas de ejemplo:
+
+| Cuenta | Contraseña | Qué tiene |
+| --- | --- | --- |
+| `ana@example.com` (Ana García) | `kanban-demo` | El tablero «Website relaunch» con cuatro columnas y tarjetas, compartido con Bea |
+| `bea@example.com` (Bea Romero) | `kanban-demo` | El mismo tablero, como miembro, y uno propio, «Team offsite» |
+
+Para ver el tiempo real, entra como Ana en una ventana y como Bea en otra de incógnito, abre «Website relaunch» en las dos y mueve una tarjeta. Si asignas una tarjeta a Bea, el email le llega a Mailpit. También puedes crear tus propias cuentas.
+
+Los datos los carga el servicio `seed` del compose ([`tools/seed/seed.mjs`](tools/seed/seed.mjs)): se ejecuta una vez, pasa por el gateway como la web (así cada cambio publica su evento y el historial, los emails y las colas de RabbitMQ tienen contenido) y termina. Si las cuentas o el tablero ya existen no hace nada, así que puede ejecutarse otra vez sin duplicar nada: `docker compose run --rm seed`.
 
 | Qué | URL |
 | --- | --- |
@@ -48,7 +65,7 @@ SPA en React 19 + TypeScript con Vite, TanStack Query, React Router, dnd-kit, Si
 - **Personas:** el dueño añade gente por email y la quita; los miembros pueden salir del tablero.
 - **Detalle de tarjeta:** al hacer clic (o Enter) se abre la tarjeta para editar título y notas y elegir a quién se asigna. Cada cambio se envía con la versión que estás viendo: si otra persona la cambió entretanto, el diálogo avisa en cuanto llega su cambio y, si guardas igualmente, la API responde 409 y el diálogo muestra su versión en vez de sobrescribirla. Las tarjetas asignadas muestran las iniciales de la persona.
 - **Movimiento optimista:** la tarjeta se mueve al soltarla y se envía la versión que tenía. Si la API responde 409, vuelve a su sitio, el tablero se recarga y aparece un aviso.
-- **Tiempo real:** al abrir un tablero la web se une a su grupo en Realtime.Hub. Con cada evento recarga el tablero y la actividad (salvo mientras un movimiento propio está en curso, para no deshacerlo a medias), y al reconectar se vuelve a unir y recarga lo que se haya perdido.
+- **Tiempo real:** al abrir un tablero la web se une a su grupo en Realtime.Hub. Con cada evento recarga el tablero y la actividad (salvo mientras un movimiento propio está en curso, para no deshacerlo a medias), y al reconectar se vuelve a unir y recarga lo que se haya perdido. Activity.Api y Realtime.Hub leen el mismo evento por separado, así que el aviso puede llegar antes de que Activity.Api lo haya guardado: la web vuelve a pedir la actividad (a los 250 ms, 500 ms, 1 s y 2 s) hasta que incluye ese evento. Lo descubrió el test end-to-end de los dos navegadores, que fallaba 3 de cada 15 veces.
 - **Panel de actividad:** lo último que ha pasado en el tablero y quién lo hizo ("Ana moved “Login” from To do to Done"), con tiempos relativos y el estado de la conexión (Live, Connecting…, Offline).
 
 Diseño: tarjetas como fichas de archivo (línea roja bajo el título, renglones azules en la descripción) sobre un fondo gris azulado, con Archivo como única tipografía, condensada en los títulos.
@@ -117,7 +134,7 @@ También hay un archivo [`Boards.Api.http`](src/Boards.Api/Boards.Api.http) con 
 ## Identidad, gateway y notificaciones
 
 ```
-navegador ──▶ Nginx (web) ──▶ Gateway (YARP) ──┬─ /api/auth/**      ▶ Identity.Api   (sin token, 10 por minuto e IP)
+navegador ──▶ Nginx (web) ──▶ Gateway (YARP) ──┬─ /api/auth/**      ▶ Identity.Api   (sin token; login y registro, 10 por minuto e IP)
                                                ├─ /api/boards/**    ▶ Boards.Api     (token obligatorio)
                                                ├─ /api/activity/**  ▶ Activity.Api   (token obligatorio)
                                                └─ /hubs/**          ▶ Realtime.Hub   (token obligatorio, WebSocket)
@@ -125,7 +142,7 @@ navegador ──▶ Nginx (web) ──▶ Gateway (YARP) ──┬─ /api/auth/
 
 - **Identity.Api:** registro, login, `refresh`, `logout` y `me` bajo `/api/auth`. Las contraseñas se guardan con `PasswordHasher` de ASP.NET Core Identity (PBKDF2) y un email desconocido tarda lo mismo que una contraseña errónea, para no revelar qué emails existen. Al registrarse publica `UserRegistered` (por el Outbox, en el exchange `identity.events`).
 - **Tokens:** el access token es un JWT HS256 de 15 minutos con `sub`, `email` y `name`. El refresh token es un valor aleatorio de 14 días que va en la cookie `kanban_refresh` (`httpOnly`, `SameSite=Strict`, solo para `/api/auth`) y en la base de datos solo se guarda su hash SHA-256. Rota en cada uso: si alguien reutiliza uno ya usado (señal de robo), se revoca toda la familia de tokens de esa sesión.
-- **Gateway:** YARP reenvía cada ruta a su servicio. Rechaza con 401 las rutas protegidas sin un token válido antes de que lleguen a los servicios y limita las peticiones: ventana fija de 10 por minuto e IP en `/api/auth` (contra el ataque de fuerza bruta a contraseñas) y token bucket por usuario en el resto; al superarlo responde 429 con `Retry-After`. Detrás de Nginx toma la IP de `X-Forwarded-For`, confiando solo en el último salto.
+- **Gateway:** YARP reenvía cada ruta a su servicio. Rechaza con 401 las rutas protegidas sin un token válido antes de que lleguen a los servicios y limita las peticiones: ventana fija de 10 por minuto e IP en el login y el registro (contra el ataque de fuerza bruta a contraseñas) y token bucket en el resto, por usuario o, sin token, por IP. `refresh` y `logout` van con el resto: la web renueva el token en cada carga de página y, si contaran como logins, recargar diez veces en un minuto daría un 429. El límite de login se cambia con `AUTH_RATE_LIMIT` en el compose (los tests end-to-end lo suben); al superarlo responde 429 con `Retry-After`. Detrás de Nginx toma la IP de `X-Forwarded-For`, confiando solo en el último salto.
 - **Defensa en profundidad:** cada servicio vuelve a validar el token, así que llamarlos directamente sin pasar por el gateway no salta la seguridad. `Activity.Api` y `Realtime.Hub` no saben quién es miembro de qué: preguntan a `Boards.Api` (`/membership`) con el token del usuario y cachean la respuesta 30 segundos. Un usuario solo puede unirse al grupo SignalR de los tableros a los que pertenece.
 - **Notifications.Worker:** escucha `board.card.assigned` en su cola `notifications` y envía con MailKit un email al nuevo asignado con el enlace al tablero. No envía nada si te asignas a ti mismo o se quita la asignación, y `processed_messages` evita emails duplicados si RabbitMQ entrega el mensaje dos veces. En local los emails los recoge Mailpit.
 
@@ -170,6 +187,36 @@ cd web && npm install && npm run dev   # http://localhost:5174, con el gateway e
 cd web && npm test                     # tests de componentes
 ```
 
+### Tests end-to-end
+
+Están en `tests/e2e` (Playwright, Chromium) y se ejecutan contra todo el stack en Docker, sin nada simulado:
+
+```bash
+AUTH_RATE_LIMIT=1000 docker compose up -d --build   # cada test registra cuentas desde la misma IP
+cd tests/e2e && npm ci && npx playwright install chromium
+npx playwright test             # o --headed para verlos, --repeat-each=5 para buscar tests inestables
+```
+
+| Test | Qué comprueba |
+| --- | --- |
+| `realtime.spec.ts` | Dos navegadores con dos usuarios en el mismo tablero: Ana arrastra una tarjeta con el ratón y en el navegador de Bea pasa a la otra columna (con la versión 2) y aparece en su panel de actividad; una tarjeta que añade Bea aparece en el de Ana |
+| `conflict.spec.ts` | El 409 visto desde la web: Bea no recibe eventos en vivo, Ana mueve la tarjeta por la API y Bea la arrastra con la versión vieja; la tarjeta vuelve, sale el aviso y el tablero muestra el cambio de Ana |
+| `auth.spec.ts` | Registro, la sesión sigue tras recargar, cerrar sesión, contraseña errónea y login |
+| `demo-data.spec.ts` | La cuenta de ejemplo ve «Website relaunch» con sus columnas, tarjetas y a Bea |
+
+Cada test crea sus propios usuarios y tableros con emails únicos, así que no dependen del estado de la base de datos y pueden ejecutarse en paralelo. Los usuarios se registran con el cliente HTTP del propio contexto del navegador, que comparte las cookies: la página arranca ya con sesión, sin pasar por el formulario. El arrastre se hace con el ratón de verdad, moviéndolo poco a poco porque dnd-kit solo empieza a arrastrar tras 5 px.
+
+En la CI, el job `e2e` levanta el compose, espera a que los datos de ejemplo estén cargados, ejecuta los tests y, si fallan, guarda el informe de Playwright (con trazas y capturas) y los logs de los servicios.
+
+### GIF de la demo
+
+```bash
+docker compose up -d
+cd tests/e2e && node demo/record-demo.mjs   # necesita ffmpeg; genera docs/demo.gif
+```
+
+El script entra como Ana y Bea en dos navegadores, crea un tablero «Launch week» (borra el de la vez anterior), graba cómo cada una mueve una tarjeta y cómo aparece en la otra, y une los dos vídeos en un GIF.
+
 Para crear una migración: `dotnet tool restore` y después `dotnet ef migrations add <Nombre> -p src/Boards.Api -o Infrastructure/Migrations` (o el proyecto del servicio que toque: `Identity.Api`, `Activity.Api`, `Notifications.Worker`).
 
 | Proyecto de tests | Qué prueba |
@@ -177,11 +224,12 @@ Para crear una migración: `dotnet tool restore` y después `dotnet ef migration
 | `tests/Boards.UnitTests` | Reglas del dominio con xUnit + Shouldly: posiciones, movimientos, validaciones y versiones |
 | `tests/Boards.IntegrationTests` | Endpoints con `WebApplicationFactory` contra PostgreSQL y RabbitMQ en Testcontainers: CRUD, 400, 401, 403, 404, 409, miembros, asignación, que un usuario no ve tableros ajenos y que cada cambio se publica (y un 409 no publica nada) |
 | `tests/Identity.IntegrationTests` | Registro, login, email repetido, validación, rotación del refresh token, reutilización de un token ya usado (revoca la sesión), logout y `UserRegistered` en el Outbox |
-| `tests/Gateway.IntegrationTests` | Contra un backend falso: 401 sin token o con firma falsa sin llegar al servicio, token en la query string para `/hubs`, 404 en rutas desconocidas y 429 al pasar el límite de login |
+| `tests/Gateway.IntegrationTests` | Contra un backend falso: 401 sin token o con firma falsa sin llegar al servicio, token en la query string para `/hubs`, 404 en rutas desconocidas, 429 al pasar el límite de login y que renovar el token no gasta ese límite |
 | `tests/Notifications.IntegrationTests` | Con Mailpit en Testcontainers: el asignado recibe el email con el enlace, el título va escapado en el HTML, un duplicado envía un solo email y asignarse a uno mismo o desasignar no envía nada |
 | `tests/Architecture.Tests` | NetArchTest: el dominio de Boards no depende de EF Core, ASP.NET Core ni de otras capas, los endpoints no tocan la base de datos, los servicios no se referencian entre sí y cada evento es un record sellado con routing key |
 | `tests/Activity.IntegrationTests` | `CardMoved` llega al historial, el historial exige token y ser miembro, un duplicado se guarda una sola vez, un mensaje ilegible va a la DLQ, un fallo se reintenta con espera y uno persistente acaba en la DLQ |
 | `tests/Realtime.IntegrationTests` | Un evento publicado en RabbitMQ llega por SignalR solo a los clientes de ese tablero; sin token no se conecta y sin ser miembro no se une |
-| `web/src/**/*.test.ts(x)` | Vitest + Testing Library + MSW: lista de tableros, tablero, formularios, cálculo de movimientos, deshacer el movimiento optimista ante un 409, panel de actividad, conexión en tiempo real (con un `HubConnection` falso), login, registro, renovación del token ante un 401, personas del tablero y detalle de tarjeta con asignación y 409 |
+| `tests/e2e` | Playwright contra el stack completo (ver arriba) |
+| `web/src/**/*.test.ts(x)` | Vitest + Testing Library + MSW: lista de tableros, tablero, formularios, cálculo de movimientos, deshacer el movimiento optimista ante un 409, panel de actividad, conexión en tiempo real (con un `HubConnection` falso, incluido volver a pedir la actividad hasta que llega el evento), login, registro, renovación del token ante un 401, personas del tablero y detalle de tarjeta con asignación y 409 |
 
-También se puede abrir en GitHub Codespaces o en un Dev Container (`.devcontainer/`).
+También se puede abrir en GitHub Codespaces o en un Dev Container (`.devcontainer/`): trae .NET 10, Node 22, Docker y Chromium para Playwright, y redirige los puertos de la web, el gateway, RabbitMQ y Mailpit.
