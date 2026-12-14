@@ -8,6 +8,8 @@ Tablero Kanban colaborativo en tiempo real: frontend en React y microservicios e
 
 *Ana (izquierda) y Bea (derecha) tienen abierto el mismo tablero. Lo que mueve una aparece al momento en el navegador de la otra, junto con su entrada en el panel de actividad.*
 
+Para entender cómo está hecho, con diagramas del recorrido de una tarjeta, el bloqueo optimista, los eventos y los tests, lee [Cómo funciona por dentro](#cómo-funciona-por-dentro).
+
 ## Estado
 
 - **API de tableros:** `Boards.Api` con EF Core y PostgreSQL, API REST de tableros, columnas y tarjetas, bloqueo optimista (409 al mover con una versión antigua), tests unitarios del dominio y tests de integración con Testcontainers.
@@ -53,6 +55,313 @@ Los servicios publican también su propio puerto para abrir Scalar o llamarlos d
 Las migraciones se aplican solas al arrancar (`Database:MigrateOnStartup`, activo en Development y en el compose). Cada servicio con datos tiene su propia base de datos en el mismo PostgreSQL: `identity`, `boards`, `activity` y `notifications`.
 
 > Los tableros creados antes de que existieran los miembros no tienen ninguno, así que nadie los ve. Para empezar de cero: `docker compose down -v`.
+
+## Cómo funciona por dentro
+
+Esta sección cuenta el proyecto de principio a fin: primero la foto general, después el viaje completo de una tarjeta que se mueve, luego cada pieza por separado y, al final, cómo se probó y en qué orden se construyó. El resto del README es la referencia (endpoints, colas, comandos).
+
+### 1. La foto general
+
+```mermaid
+flowchart LR
+    subgraph Navegador
+        SPA["Web React<br/>(TanStack Query, dnd-kit, SignalR)"]
+    end
+
+    SPA -- "/api y /hubs<br/>(mismo origen)" --> Nginx
+    Nginx --> GW["Gateway<br/>YARP: JWT y límites"]
+
+    GW -- "/api/auth" --> ID[Identity.Api]
+    GW -- "/api/boards" --> BO[Boards.Api]
+    GW -- "/api/activity" --> AC[Activity.Api]
+    GW -- "/hubs (WebSocket)" --> RT[Realtime.Hub]
+
+    ID --> DBI[("identity")]
+    BO --> DBB[("boards")]
+    AC --> DBA[("activity")]
+    NO[Notifications.Worker] --> DBN[("notifications")]
+
+    ID -. "UserRegistered" .-> MQ{{RabbitMQ}}
+    BO -. "CardMoved, CardAssigned…" .-> MQ
+    MQ -. "UserRegistered" .-> BO
+    MQ -.-> AC
+    MQ -.-> RT
+    MQ -. "CardAssigned" .-> NO
+    NO --> MP[Mailpit]
+    RT -- "boardEvent" --> SPA
+```
+
+- Las **flechas continuas** son peticiones HTTP: alguien espera la respuesta.
+- Las **punteadas** son eventos por RabbitMQ: quien publica no sabe quién escucha ni espera a nadie.
+- Las cuatro bases de datos viven en el mismo PostgreSQL, pero cada servicio solo toca la suya. Ningún servicio lee la base de datos de otro: si necesita algo, lo pide por HTTP (Activity pregunta a Boards si eres miembro) o se guarda una copia a partir de eventos (Boards guarda nombres y emails de los usuarios al recibir `UserRegistered`).
+
+### 2. El viaje de una tarjeta
+
+Ana arrastra «Login» de *To do* a *Done* mientras Bea tiene el mismo tablero abierto. Esto es todo lo que pasa:
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Ana
+    participant WA as Web de Ana
+    participant GW as Gateway
+    participant BO as Boards.Api
+    participant PG as PostgreSQL
+    participant MQ as RabbitMQ
+    participant AC as Activity.Api
+    participant RT as Realtime.Hub
+    participant WB as Web de Bea
+
+    Ana->>WA: suelta la tarjeta en Done
+    WA->>WA: la mueve ya en la caché (optimista)
+    WA->>GW: POST /move { columnId, position, version: 1 }
+    GW->>GW: valida el JWT y el límite de peticiones
+    GW->>BO: reenvía la petición
+    BO->>PG: BEGIN · UPDATE cards … WHERE version = 1<br/>INSERT outbox_messages (CardMoved) · COMMIT
+    BO-->>WA: 200, tarjeta en la versión 2
+    BO->>MQ: el OutboxDispatcher publica CardMoved
+    par cada consumidor por su cola
+        MQ->>AC: CardMoved
+        AC->>PG: guarda «Ana moved “Login”…»
+    and
+        MQ->>RT: CardMoved
+        RT->>WB: boardEvent por SignalR
+    end
+    WB->>GW: GET el tablero y la actividad
+    GW-->>WB: «Login» ya está en Done
+```
+
+Por qué cada paso es así:
+
+- **2. Optimista:** la tarjeta se mueve antes de que conteste el servidor, así la interfaz no espera a la red. Si la API dice que no, se deshace (sección 5).
+- **3. La versión:** el cliente manda la versión de la tarjeta que tiene en pantalla. Es la base del bloqueo optimista (sección 4).
+- **4. El gateway** rechaza lo que no lleva un token válido antes de que llegue a ningún servicio.
+- **6. Una sola transacción** guarda el cambio *y* el evento. Si algo falla, no se guarda ninguno de los dos (sección 6).
+- **8. La publicación va aparte:** la respuesta a Ana no espera a RabbitMQ. Si RabbitMQ está caído, Ana no lo nota y el evento espera en la tabla.
+- **9 a 12. Cada consumidor va a su ritmo:** Activity y Realtime reciben su propia copia del evento y no se esperan entre sí. Esto tiene una consecuencia que encontraron los tests end-to-end (sección 8).
+- **13 y 14. El aviso no se usa como dato:** el evento llega con su contenido, pero la web de Bea solo lo toma como señal y vuelve a pedir el tablero por la API, así que siempre ve el estado real y pasa por los mismos permisos que cualquier otra petición.
+
+### 3. Boards.Api por capas
+
+`Boards.Api` es un solo proyecto, pero separado en capas por carpeta y namespace. Las dependencias solo van hacia dentro:
+
+```mermaid
+flowchart TB
+    EP["Endpoints<br/>minimal API: HTTP ↔ DTOs"] --> APP
+    MW["Middleware<br/>excepciones → Problem Details"] --> DOM
+    APP["Application<br/>BoardService: casos de uso"] --> DOM
+    INF["Infrastructure<br/>EF Core, migraciones"] --> DOM
+    APP --> INF
+    DOM["Domain<br/>Board, Column, Card<br/>sin EF ni ASP.NET"]
+
+    style DOM fill:#fef3c7,stroke:#b45309
+```
+
+- **Domain** tiene las reglas: un `Board` contiene sus columnas, tarjetas y miembros (es el *agregado*), y todo cambio pasa por un método suyo (`board.MoveCard(...)`), que comprueba la versión, valida la posición y renumera las tarjetas. No sabe que existe una base de datos.
+- **Application** sigue siempre el mismo patrón (`ChangeAsync`): carga el tablero entero, llama al método del dominio, añade el evento al Outbox y guarda todo con un solo `SaveChanges`.
+- **Endpoints** solo traducen HTTP: no tocan la base de datos ni deciden reglas.
+- La regla «el dominio no depende de la infraestructura» no es una promesa: la comprueba `tests/Architecture.Tests` con NetArchTest: si alguien la rompe, los tests fallan en la CI.
+
+Se eligió un proyecto con carpetas en lugar de cuatro proyectos porque el servicio es pequeño. El test de arquitectura da la misma garantía sin la ceremonia.
+
+### 4. Bloqueo optimista en dos capas
+
+Cada tarjeta tiene una `Version` que sube en cada cambio. Nadie bloquea nada al leer; al escribir se comprueba que la versión no haya cambiado. Hay dos comprobaciones porque hay dos formas de llegar tarde:
+
+```mermaid
+sequenceDiagram
+    participant A as Petición de Ana
+    participant B as Petición de Bea
+    participant BO as Boards.Api
+    participant PG as PostgreSQL
+
+    Note over A,PG: Caso 1 · Bea llega con una versión vieja
+    A->>BO: move, version 1
+    BO->>PG: UPDATE … SET version = 2 WHERE version = 1
+    BO-->>A: 200 (v2)
+    B->>BO: move, version 1
+    BO->>BO: el dominio compara 1 ≠ 2
+    BO-->>B: 409 { currentVersion: 2 }
+
+    Note over A,PG: Caso 2 · las dos leen la v1 a la vez
+    par a la vez
+        A->>BO: move, version 1
+        B->>BO: move, version 1
+    end
+    BO->>BO: las dos pasan el dominio (ven v1)
+    BO->>PG: UPDATE … WHERE version = 1 (Ana) → 1 fila
+    BO->>PG: UPDATE … WHERE version = 1 (Bea) → 0 filas
+    BO-->>A: 200 (v2)
+    BO-->>B: 409 (DbUpdateConcurrencyException)
+```
+
+- **Caso 1, el dominio:** `card.EnsureVersion(expected)` compara la versión que manda el cliente con la guardada. Es el caso normal: alguien tenía la pantalla desactualizada.
+- **Caso 2, EF Core:** `Version` es *token de concurrencia*, así que EF añade `WHERE version = <la que leí>` al `UPDATE`. Si otra petición ganó por milisegundos, el `UPDATE` no toca ninguna fila y EF lanza una excepción que el middleware convierte en 409.
+
+Con solo el primero, dos peticiones simultáneas podrían pasar las dos. Con solo el segundo, una versión vieja del cliente no se detectaría si nadie más escribe en ese momento. Los tests de integración prueban los dos: el segundo lanza cinco movimientos a la vez con la misma versión y comprueba que solo uno recibe 200.
+
+### 5. El movimiento optimista en la web
+
+```mermaid
+stateDiagram-v2
+    [*] --> Arrastrando: pulsa y mueve más de 5 px
+    Arrastrando --> [*]: Escape o suelta en el mismo sitio
+    Arrastrando --> Enviando: suelta en otro sitio
+    note right of Enviando
+        onMutate: cancela recargas, guarda una foto
+        del tablero y mueve la tarjeta en la caché
+    end note
+    Enviando --> Confirmado: 200
+    Enviando --> Deshecho: 409 u otro error
+    Confirmado --> [*]: recarga el tablero
+    Deshecho --> [*]: vuelve a la foto, aviso si fue 409, recarga
+```
+
+- **Mientras arrastras**, `BoardView` trabaja sobre una copia local de las columnas para que la tarjeta siga al puntero entre columnas sin tocar la caché.
+- **Al soltar**, `useMoveCard` (TanStack Query) hace la actualización optimista: guarda una foto del tablero (`previous`) y escribe en la caché el tablero con la tarjeta ya movida.
+- **Si la API responde 409**, vuelve a la foto, enseña «Someone else moved this card first» y recarga, así que se ve el cambio de la otra persona.
+- **Dos detalles que costaron:** la copia local se mantiene hasta que la caché trae el tablero nuevo (si no, la tarjeta «saltaba» un instante a su columna de origen), y mientras hay un movimiento propio en curso los avisos de SignalR no recargan el tablero (si no, podían deshacer el movimiento a medias).
+- El arrastre funciona también con teclado: espacio para cogerla, flechas para moverla, espacio para soltarla.
+
+### 6. Eventos fiables: Outbox, colas, reintentos e idempotencia
+
+```mermaid
+flowchart LR
+    subgraph TX["Una transacción en Boards.Api"]
+        C["UPDATE cards"]
+        O["INSERT outbox_messages"]
+    end
+    TX --> D["OutboxDispatcher<br/>al guardar o cada 2 s<br/>lotes de 50, SKIP LOCKED"]
+    D -- "confirmación del broker" --> X{{"exchange<br/>boards.events"}}
+    X -- "board.#" --> QA[cola activity]
+    X -- "board.#" --> QR[cola realtime]
+    X -- "board.card.assigned" --> QN[cola notifications]
+    QA --> H["handler + processed_messages<br/>(misma transacción)"]
+    H -- "falla" --> R["activity.retry.1/2/3<br/>1 s, 5 s, 30 s"]
+    R -- "TTL vencido" --> QA
+    H -- "agotado o ilegible" --> DLQ[activity.dlq]
+```
+
+El problema que resuelve: guardar en la base de datos y publicar en RabbitMQ son dos sistemas distintos y no se pueden hacer en la misma transacción. Si se guarda y luego falla la publicación, hay un cambio sin evento; si se publica y luego falla el guardado, hay un evento de algo que no pasó.
+
+- **Outbox:** el evento se guarda como una fila más en la misma transacción que el cambio. Un proceso aparte lo publica después y lo marca como enviado. `FOR UPDATE SKIP LOCKED` permite tener varias instancias de Boards.Api sin publicar dos veces el mismo lote.
+- **Al menos una vez:** si el proceso se cae justo después de publicar y antes de marcar, el evento se publica otra vez. Por eso los consumidores son **idempotentes**: guardan el id de cada mensaje en `processed_messages`, en la misma transacción que su trabajo, y descartan los repetidos.
+- **Reintentos con espera:** si un handler falla (la base de datos no responde, por ejemplo), el mensaje va a una cola de espera con TTL y vuelve solo. Si sigue fallando, o si el mensaje no se puede leer, acaba en la **DLQ** para revisarlo a mano en la UI de RabbitMQ en vez de perderse o bloquear la cola.
+- Se usó **RabbitMQ.Client directamente** en lugar de MassTransit (que pasó a licencia comercial en la v9), así que todo esto está escrito a mano en `src/BuildingBlocks` y se ve cómo funciona.
+
+### 7. Sesión y seguridad
+
+```mermaid
+sequenceDiagram
+    participant W as Web
+    participant GW as Gateway
+    participant ID as Identity.Api
+    participant BO as Boards.Api
+
+    W->>GW: POST /api/auth/login
+    GW->>ID: (máx. 10 por minuto e IP)
+    ID-->>W: access token (JWT, 15 min) en el cuerpo<br/>+ cookie httpOnly kanban_refresh (14 días)
+    Note over W: el access token solo vive en memoria
+
+    W->>GW: GET /api/boards · Authorization: Bearer …
+    GW->>GW: firma y caducidad del JWT
+    GW->>BO: reenvía
+    BO->>BO: vuelve a validar el JWT y mira si eres miembro
+    BO-->>W: 200
+
+    Note over W: 15 minutos después
+    W->>GW: GET /api/boards (token caducado)
+    GW-->>W: 401
+    W->>ID: POST /api/auth/refresh (va la cookie)
+    ID-->>W: access token nuevo + cookie nueva (la vieja queda gastada)
+    W->>GW: repite el GET → 200
+```
+
+- **Dónde vive cada token:** el access token en una variable de JavaScript (si la página se recarga, se pierde) y el refresh token en una cookie `httpOnly`, que ningún script puede leer y que solo se envía a `/api/auth`. Al cargar la página, la web pide un access token nuevo con esa cookie.
+- **Rotación:** cada refresh token sirve una sola vez. Si alguien usa uno ya gastado (un robo, probablemente), se revocan todos los de esa sesión.
+- **Varias peticiones con 401 a la vez** comparten una sola renovación; dos renovaciones simultáneas gastarían el mismo token y cerrarían la sesión.
+- **Sin CORS:** la web solo habla con su propio origen y Nginx (o Vite, en desarrollo) reenvía `/api` y `/hubs` al gateway. La cookie es de primera parte y no hace falta configurar CORS en ningún servicio.
+- **Defensa en profundidad:** el gateway filtra, pero cada servicio vuelve a validar el token y los permisos. Llamar a un servicio saltándose el gateway no da acceso a nada.
+
+### 8. La carrera que encontró Playwright
+
+El test de los dos navegadores falló 3 de cada 15 veces: la tarjeta se movía en el navegador de Bea, pero su panel de actividad no mostraba el movimiento.
+
+```mermaid
+sequenceDiagram
+    participant MQ as RabbitMQ
+    participant RT as Realtime.Hub
+    participant AC as Activity.Api
+    participant WB as Web de Bea
+
+    MQ->>RT: CardMoved (e42)
+    MQ->>AC: CardMoved (e42)
+    RT->>WB: boardEvent (e42)
+    WB->>AC: GET actividad
+    AC-->>WB: lista sin e42 (aún no la ha guardado)
+    AC->>AC: guarda e42
+    Note over WB: antes: el panel se quedaba así
+    WB->>AC: 250 ms después, GET actividad
+    AC-->>WB: lista con e42 ✓
+```
+
+No era un fallo de ninguna pieza: cada una hacía bien su trabajo. Era el orden: Realtime avisaba antes de que Activity hubiera guardado. La solución está en la web: cada entrada del historial tiene como id el del evento que la creó, así que, al recibir un aviso, la web vuelve a pedir la actividad (a los 250 ms, 500 ms, 1 s y 2 s) hasta que aparece ese id. Después del arreglo, 45 de 45 ejecuciones en verde. Este tipo de fallo, entre piezas que funcionan bien por separado, es justo el que solo ven los tests end-to-end.
+
+### 9. Cómo se prueba
+
+```mermaid
+flowchart BT
+    U["Unitarios del dominio · 50<br/>xUnit + Shouldly · milisegundos"]
+    A["Arquitectura · 11<br/>NetArchTest"]
+    C["Componentes de la web · 48<br/>Vitest + Testing Library + MSW"]
+    I["Integración · 74<br/>WebApplicationFactory + Testcontainers<br/>PostgreSQL, RabbitMQ y Mailpit reales"]
+    E["End-to-end · 4<br/>Playwright contra todo el compose"]
+    U --> I
+    A --> I
+    C --> E
+    I --> E
+```
+
+Cada nivel prueba lo que el de abajo no puede:
+
+| Nivel | Qué prueba bien | Qué no puede probar |
+| --- | --- | --- |
+| Unitarios | Reglas del dominio: posiciones, versiones, permisos. Muchos casos en milisegundos | Base de datos, HTTP, mensajes |
+| Arquitectura | Que las dependencias entre capas y servicios siguen el diseño | Si el código funciona |
+| Integración | Un servicio de verdad con su PostgreSQL y RabbitMQ en contenedores: los 401, 403, 404 y 409, el Outbox, los reintentos y la DLQ | Otros servicios ni la web |
+| Componentes | La web con la API simulada: estados de carga y error, deshacer el movimiento ante un 409, renovar el token | Arrastrar con el ratón (jsdom no calcula posiciones), la red real |
+| End-to-end | Que todo encaja: dos navegadores, SignalR, el gateway, el 409 de verdad | Muchos casos (son lentos), por eso son pocos |
+
+La forma de pirámide es deliberada: muchos tests rápidos y baratos abajo, pocos lentos y caros arriba. Todos corren en GitHub Actions en cada push, en tres jobs: `backend`, `frontend` y `e2e`.
+
+### 10. En qué orden se construyó
+
+```mermaid
+flowchart LR
+    S1["1 · API de tableros<br/>dominio, EF Core,<br/>409, Testcontainers"] --> S2["2 · Frontend<br/>React, drag & drop,<br/>movimiento optimista"]
+    S2 --> S3["3 · Mensajería<br/>Outbox, RabbitMQ,<br/>Activity, SignalR"]
+    S3 --> S4["4 · Usuarios<br/>Identity, Gateway,<br/>miembros, emails"]
+    S4 --> S5["5 · Demo<br/>datos de ejemplo,<br/>Playwright, CI, GIF"]
+```
+
+Cada etapa terminó con algo que funcionaba y se podía enseñar:
+
+1. **API de tableros.** El dominio primero, con sus tests unitarios, porque es donde están las reglas difíciles (posiciones y versiones). Luego la persistencia y la API, con tests de integración contra un PostgreSQL real en lugar de una base de datos en memoria, que no se comporta igual con la concurrencia.
+2. **Frontend.** Con la API ya estable, la web solo tenía que consumirla. Aquí se decidió el proxy en lugar de CORS y la actualización optimista.
+3. **Mensajería y tiempo real.** Primero el Outbox (que nada se pierda) y después los consumidores. Al añadir Activity y Realtime no se tocó la lógica de Boards.Api: solo empezó a publicar eventos.
+4. **Usuarios y colaboración.** La autenticación llegó tarde a propósito: las etapas anteriores se pudieron probar sin tokens y el gateway se añadió delante sin cambiar los servicios. Notifications fue otro consumidor más del mismo exchange, otra vez sin tocar Boards.Api.
+5. **Demo y tests end-to-end.** Con todo montado, los tests de dos navegadores encontraron la carrera de la sección 8 y el 429 al recargar, y los datos de ejemplo hacen que `docker compose up` baste para enseñarlo.
+
+Algunas decisiones que se repiten a lo largo del proyecto:
+
+| Decisión | Por qué | Alternativa descartada |
+| --- | --- | --- |
+| Bloqueo optimista con versión | Choques raros; no se bloquea a nadie mientras lee | Bloqueo pesimista: filas bloqueadas mientras alguien tiene la tarjeta abierta |
+| Outbox transaccional | Ningún cambio sin evento ni evento sin cambio | Publicar después del `SaveChanges`: se pierde si el proceso cae entre medias |
+| Una base de datos por servicio | Cada servicio cambia su esquema sin romper a los demás | Una base compartida: más fácil, pero acopla los servicios |
+| SignalR como aviso, no como dato | La web siempre ve el estado real y pasa por los permisos | Enviar los datos por SignalR: más rápido, pero duplica la lógica de permisos |
+| RabbitMQ.Client, Shouldly, mapeo manual | Coste 0 € y sin licencias comerciales | MassTransit v9, FluentAssertions v8, AutoMapper, MediatR |
+| Tests contra infraestructura real | Prueban lo que de verdad falla (SQL, concurrencia, colas) | Bases de datos en memoria y mocks del broker |
 
 ## Frontend
 
