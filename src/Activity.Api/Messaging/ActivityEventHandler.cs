@@ -26,10 +26,10 @@ public sealed class ActivityEventHandler(ActivityDbContext db, ILogger<ActivityE
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
 
-        if (@event is BoardDeleted)
+        if (@event is BoardDeleted deleted)
         {
             // The board is gone: its history goes with it.
-            await db.Entries.Where(e => e.BoardId == @event.BoardId).ExecuteDeleteAsync(ct);
+            await db.Entries.Where(e => e.BoardId == deleted.BoardId).ExecuteDeleteAsync(ct);
         }
         else if (ActivityText.Describe(@event) is { } entry)
         {

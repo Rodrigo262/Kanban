@@ -17,7 +17,7 @@ builder.Services.AddRabbitMq();
 builder.Services.AddEventConsumer<ActivityEventHandler>(builder.Configuration, new ConsumerOptions
 {
     Queue = "activity",
-    Bindings = ["board.#"],
+    Bindings = [Binding.AllBoardEvents],
     RetryDelays = [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)],
 });
 

@@ -4,11 +4,11 @@ using RabbitMQ.Client;
 namespace BuildingBlocks.Messaging;
 
 /// <summary>A message ready to go to RabbitMQ (an event already serialized, e.g. read from the outbox).</summary>
-public sealed record OutgoingMessage(Guid MessageId, string Type, string RoutingKey, DateTimeOffset OccurredAt, ReadOnlyMemory<byte> Body);
+public sealed record OutgoingMessage(Guid MessageId, string Type, string Exchange, string RoutingKey, DateTimeOffset OccurredAt, ReadOnlyMemory<byte> Body);
 
 public interface IEventPublisher
 {
-    /// <summary>Publishes to <c>boards.events</c> and waits for the broker's confirmation.</summary>
+    /// <summary>Publishes to the message's exchange and waits for the broker's confirmation.</summary>
     Task PublishAsync(OutgoingMessage message, CancellationToken ct);
 }
 
@@ -37,7 +37,7 @@ public sealed class RabbitMqEventPublisher(RabbitMqConnection connection) : IEve
             };
 
             // With confirms enabled this awaits the broker's ack and throws if it nacks.
-            await channel.BasicPublishAsync(EventCatalog.Exchange, message.RoutingKey, mandatory: false, properties, message.Body, ct);
+            await channel.BasicPublishAsync(message.Exchange, message.RoutingKey, mandatory: false, properties, message.Body, ct);
         }
         finally
         {
@@ -53,7 +53,8 @@ public sealed class RabbitMqEventPublisher(RabbitMqConnection connection) : IEve
         var conn = await connection.GetAsync(ct);
         _channel = await conn.CreateChannelAsync(
             new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true), ct);
-        await _channel.ExchangeDeclareAsync(EventCatalog.Exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
+        foreach (var exchange in EventCatalog.Exchanges)
+            await _channel.ExchangeDeclareAsync(exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
         return _channel;
     }
 

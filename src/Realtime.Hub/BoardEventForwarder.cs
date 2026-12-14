@@ -11,8 +11,10 @@ public sealed record BoardEventMessage(string Type, Guid BoardId, Guid EventId, 
 public sealed class BoardEventForwarder(IHubContext<BoardHub> hub) : IIntegrationEventHandler
 {
     public Task HandleAsync(IntegrationEvent @event, MessageContext context, CancellationToken ct) =>
-        hub.Clients.Group(BoardHub.GroupOf(@event.BoardId)).SendAsync(
-            BoardHub.EventMethod,
-            new BoardEventMessage(EventCatalog.NameOf(@event), @event.BoardId, @event.EventId, @event.OccurredAt, @event),
-            ct);
+        @event is BoardEvent board
+            ? hub.Clients.Group(BoardHub.GroupOf(board.BoardId)).SendAsync(
+                BoardHub.EventMethod,
+                new BoardEventMessage(EventCatalog.NameOf(board), board.BoardId, board.EventId, board.OccurredAt, board),
+                ct)
+            : Task.CompletedTask;
 }

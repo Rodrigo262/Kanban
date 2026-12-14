@@ -65,6 +65,6 @@ public class BoardHubTests(RealtimeHubFactory factory) : IClassFixture<RealtimeH
         await using var connection = await new ConnectionFactory { Uri = new Uri(factory.RabbitMqConnectionString) }.CreateConnectionAsync();
         await using var channel = await connection.CreateChannelAsync(new CreateChannelOptions(true, true));
         var properties = new BasicProperties { MessageId = @event.EventId.ToString(), Type = EventCatalog.NameOf(@event), Persistent = true };
-        await channel.BasicPublishAsync(EventCatalog.Exchange, EventCatalog.RoutingKeyOf(@event), mandatory: false, properties, EventCatalog.Serialize(@event));
+        await channel.BasicPublishAsync(EventCatalog.ExchangeOf(@event), EventCatalog.RoutingKeyOf(@event), mandatory: false, properties, EventCatalog.Serialize(@event));
     }
 }

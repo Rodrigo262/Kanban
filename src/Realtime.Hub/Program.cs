@@ -12,7 +12,7 @@ builder.Services.AddRabbitMq();
 builder.Services.AddEventConsumer<BoardEventForwarder>(builder.Configuration, new ConsumerOptions
 {
     Queue = "realtime",
-    Bindings = ["board.#"],
+    Bindings = [Binding.AllBoardEvents],
     RetryDelays = [TimeSpan.FromSeconds(1)],
 });
 

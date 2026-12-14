@@ -7,6 +7,9 @@ public static class ActivityText
 {
     public static ActivityEntry? Describe(IntegrationEvent @event)
     {
+        if (@event is not BoardEvent boardEvent)
+            return null;
+
         (string? Summary, Guid? CardId) text = @event switch
         {
             BoardCreated e => ($"Board “{e.Name}” created", null),
@@ -28,7 +31,7 @@ public static class ActivityText
             : new ActivityEntry
             {
                 Id = @event.EventId,
-                BoardId = @event.BoardId,
+                BoardId = boardEvent.BoardId,
                 CardId = text.CardId,
                 Type = EventCatalog.NameOf(@event),
                 Summary = text.Summary,

@@ -7,7 +7,7 @@ namespace BuildingBlocks.Messaging;
 /// Exchange and queues of a consumer. Everything is durable and declared idempotently,
 /// so every service can declare what it needs on startup.
 /// <code>
-/// boards.events (topic) ──board.#──▶ {queue} ──nack──▶ {queue}.dlq
+/// exchange (topic) ──pattern──▶ {queue} ──nack──▶ {queue}.dlq
 ///                                      ▲   │ handler failed
 ///                                      │   ▼
 ///                        TTL expired ── {queue}.retry.N
@@ -24,7 +24,8 @@ public static class Topology
         if (string.IsNullOrWhiteSpace(options.Queue))
             throw new InvalidOperationException("ConsumerOptions.Queue is required.");
 
-        await channel.ExchangeDeclareAsync(EventCatalog.Exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
+        foreach (var exchange in options.Bindings.Select(b => b.Exchange).Distinct())
+            await channel.ExchangeDeclareAsync(exchange, ExchangeType.Topic, durable: true, autoDelete: false, cancellationToken: ct);
 
         await channel.QueueDeclareAsync(DeadLetterQueue(options.Queue), durable: true, exclusive: false, autoDelete: false, cancellationToken: ct);
 
@@ -37,8 +38,8 @@ public static class Topology
             },
             cancellationToken: ct);
 
-        foreach (var pattern in options.Bindings)
-            await channel.QueueBindAsync(options.Queue, EventCatalog.Exchange, pattern, cancellationToken: ct);
+        foreach (var binding in options.Bindings)
+            await channel.QueueBindAsync(options.Queue, binding.Exchange, binding.Pattern, cancellationToken: ct);
 
         // Each retry queue holds messages for its delay, then dead-letters them back to the main queue.
         for (var i = 0; i < options.RetryDelays.Length; i++)

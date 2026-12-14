@@ -81,7 +81,7 @@ public sealed class OutboxDispatcher<TContext>(
             try
             {
                 await publisher.PublishAsync(
-                    new OutgoingMessage(message.Id, message.Type, message.RoutingKey, message.OccurredAt, Encoding.UTF8.GetBytes(message.Payload)), ct);
+                    new OutgoingMessage(message.Id, message.Type, message.Exchange, message.RoutingKey, message.OccurredAt, Encoding.UTF8.GetBytes(message.Payload)), ct);
                 message.PublishedAt = DateTimeOffset.UtcNow;
                 published++;
             }

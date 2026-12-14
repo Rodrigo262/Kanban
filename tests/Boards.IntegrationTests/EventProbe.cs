@@ -22,9 +22,9 @@ public sealed class EventProbe : IAsyncDisposable
     {
         var connection = await new ConnectionFactory { Uri = new Uri(connectionString) }.CreateConnectionAsync();
         var channel = await connection.CreateChannelAsync();
-        await channel.ExchangeDeclareAsync(EventCatalog.Exchange, ExchangeType.Topic, durable: true);
+        await channel.ExchangeDeclareAsync(EventCatalog.BoardsExchange, ExchangeType.Topic, durable: true);
         var queue = (await channel.QueueDeclareAsync("", durable: false, exclusive: true, autoDelete: true)).QueueName;
-        await channel.QueueBindAsync(queue, EventCatalog.Exchange, "board.#");
+        await channel.QueueBindAsync(queue, EventCatalog.BoardsExchange, "board.#");
         return new EventProbe(connection, channel, queue);
     }
 

@@ -29,7 +29,7 @@ public sealed class TestBroker : IAsyncDisposable
     public async Task PublishRawAsync(Guid messageId, string type, string routingKey, byte[] body)
     {
         var properties = new BasicProperties { MessageId = messageId.ToString(), Type = type, Persistent = true, ContentType = "application/json" };
-        await _channel.BasicPublishAsync(EventCatalog.Exchange, routingKey, mandatory: false, properties, body);
+        await _channel.BasicPublishAsync(EventCatalog.BoardsExchange, routingKey, mandatory: false, properties, body);
     }
 
     public static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);

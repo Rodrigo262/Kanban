@@ -104,7 +104,7 @@ public sealed class FaultyHandler(ActivityEventHandler inner, FailureInjector fa
 {
     public Task HandleAsync(IntegrationEvent @event, MessageContext context, CancellationToken ct)
     {
-        failures.ThrowIfConfigured(@event.BoardId);
+        failures.ThrowIfConfigured(((BoardEvent)@event).BoardId);
         return inner.HandleAsync(@event, context, ct);
     }
 }

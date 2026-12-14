@@ -1,9 +1,8 @@
 namespace BuildingBlocks.Contracts;
 
 /// <summary>
-/// Something that happened in a board, published to the <c>boards.events</c> exchange.
-/// Events carry the names other services need (titles, column names) so consumers
-/// never have to call back into Boards.Api.
+/// Something that happened in a service, published to RabbitMQ through the outbox. Events
+/// carry what other services need (names, titles, emails) so consumers never have to call back.
 /// </summary>
 public abstract record IntegrationEvent
 {
@@ -12,5 +11,14 @@ public abstract record IntegrationEvent
 
     public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;
 
+    /// <summary>Who made the change, when a user did.</summary>
+    public Guid? ActorId { get; init; }
+
+    public string? ActorName { get; init; }
+}
+
+/// <summary>A change in a board, published to <c>boards.events</c>.</summary>
+public abstract record BoardEvent : IntegrationEvent
+{
     public required Guid BoardId { get; init; }
 }

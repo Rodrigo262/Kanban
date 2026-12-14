@@ -26,7 +26,7 @@ public static class MessagingServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Consumes <c>boards.events</c> into <paramref name="defaults"/>'s queue with <typeparamref name="THandler"/>.
+    /// Consumes the bound events into <paramref name="defaults"/>'s queue with <typeparamref name="THandler"/>.
     /// <c>RetryDelays</c> can be overridden in configuration (e.g. <c>Messaging:RetryDelays:0 = 00:00:05</c>).
     /// </summary>
     public static IServiceCollection AddEventConsumer<THandler>(
