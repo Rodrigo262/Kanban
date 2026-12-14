@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { moveCard, type CardMove } from '../board/moveCard'
 import { api, ApiError } from './client'
-import type { Board } from './types'
+import type { Board, Card } from './types'
 
 export const boardKeys = {
   all: ['boards'] as const,
@@ -87,4 +87,57 @@ export function useMoveCard(boardId: string, onConflict: (error: ApiError) => vo
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   })
+}
+
+/** Puts a card returned by the API into the cached board. */
+function replaceCard(board: Board | undefined, card: Card): Board | undefined {
+  return (
+    board && {
+      ...board,
+      columns: board.columns.map((c) => ({ ...c, cards: c.cards.map((x) => (x.id === card.id ? card : x)) })),
+    }
+  )
+}
+
+/**
+ * Edits or assigns a card with the version the user saw. On a 409 the board is reloaded so
+ * the user sees what the other person changed; the caller shows the message.
+ */
+export function useCardChanges(boardId: string) {
+  const queryClient = useQueryClient()
+  const key = boardKeys.detail(boardId)
+  const options = {
+    onSuccess: (card: Card) => queryClient.setQueryData<Board>(key, (board) => replaceCard(board, card)),
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.isConflict) return queryClient.invalidateQueries({ queryKey: key })
+    },
+  }
+
+  const update = useMutation({
+    mutationFn: ({ cardId, ...body }: { cardId: string; title: string; description: string | null; version: number }) =>
+      api.updateCard(boardId, cardId, body),
+    ...options,
+  })
+  const assign = useMutation({
+    mutationFn: ({ cardId, ...body }: { cardId: string; assigneeId: string | null; version: number }) =>
+      api.assignCard(boardId, cardId, body),
+    ...options,
+  })
+  return { update, assign }
+}
+
+export function useMembers(boardId: string) {
+  const queryClient = useQueryClient()
+  const key = boardKeys.detail(boardId)
+
+  const add = useMutation({
+    mutationFn: (email: string) => api.addMember(boardId, email),
+    onSuccess: (member) =>
+      queryClient.setQueryData<Board>(key, (board) => board && { ...board, members: [...board.members, member] }),
+  })
+  const remove = useMutation({
+    mutationFn: (userId: string) => api.removeMember(boardId, userId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+  return { add, remove }
 }

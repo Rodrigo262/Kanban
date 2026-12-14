@@ -1,6 +1,7 @@
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { getAccessToken } from '../api/client'
 import { activityKeys, boardKeys, moveCardKey } from '../api/queries'
 
 export type LiveStatus = 'connecting' | 'live' | 'offline'
@@ -27,7 +28,8 @@ export function useBoardEvents(boardId: string): LiveStatus {
   useEffect(() => {
     let disposed = false
     const connection = new HubConnectionBuilder()
-      .withUrl(new URL(hubPath, window.location.origin).toString())
+      // WebSockets cannot send headers: SignalR puts the token in the access_token query string.
+      .withUrl(new URL(hubPath, window.location.origin).toString(), { accessTokenFactory: getAccessToken })
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build()

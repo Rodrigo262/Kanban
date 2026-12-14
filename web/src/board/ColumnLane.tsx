@@ -1,16 +1,18 @@
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import type { Column } from '../api/types'
+import type { Column, Member } from '../api/types'
 import { columnDropId } from './dropIds'
 import { InlineForm } from './InlineForm'
 import { SortableCard } from './SortableCard'
 
 interface ColumnLaneProps {
   column: Column
+  membersById: Map<string, Member>
   onAddCard: (columnId: string, title: string) => Promise<unknown>
+  onOpenCard: (cardId: string) => void
 }
 
-export function ColumnLane({ column, onAddCard }: ColumnLaneProps) {
+export function ColumnLane({ column, membersById, onAddCard, onOpenCard }: ColumnLaneProps) {
   const { setNodeRef, isOver } = useDroppable({ id: columnDropId(column.id) })
   const headingId = `column-${column.id}`
 
@@ -33,7 +35,12 @@ export function ColumnLane({ column, onAddCard }: ColumnLaneProps) {
           }`}
         >
           {column.cards.map((card) => (
-            <SortableCard key={card.id} card={card} />
+            <SortableCard
+              key={card.id}
+              card={card}
+              assignee={card.assigneeId ? membersById.get(card.assigneeId) : undefined}
+              onOpen={onOpenCard}
+            />
           ))}
         </ul>
       </SortableContext>

@@ -1,12 +1,15 @@
-import type { Card } from '../api/types'
+import type { Card, Member } from '../api/types'
+import { Initials } from '../people/Initials'
 
 interface CardFaceProps {
   card: Card
+  /** The member the card is assigned to, if any. */
+  assignee?: Member
   lifted?: boolean
 }
 
 /** A card drawn as a library index card: title above the red rule, notes on blue lines. */
-export function CardFace({ card, lifted = false }: CardFaceProps) {
+export function CardFace({ card, assignee, lifted = false }: CardFaceProps) {
   return (
     <article
       className={`rounded-[3px] bg-paper px-3 pt-2.5 pb-1 text-ink ${
@@ -24,10 +27,15 @@ export function CardFace({ card, lifted = false }: CardFaceProps) {
       </div>
       <div className="h-px bg-rule-red" aria-hidden="true" />
       {card.description ? (
-        <p className="ruled mt-1 text-sm leading-6 text-ink-soft">{card.description}</p>
+        <p className="ruled mt-1 line-clamp-3 text-sm leading-6 text-ink-soft">{card.description}</p>
       ) : (
         <div className="h-3" aria-hidden="true" />
       )}
+      {assignee ? (
+        <div className="flex justify-end pt-1 pb-1">
+          <Initials name={assignee.displayName} size="sm" label={`Assigned to ${assignee.displayName}`} />
+        </div>
+      ) : null}
     </article>
   )
 }

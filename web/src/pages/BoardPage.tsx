@@ -1,8 +1,12 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { ActivityPanel } from '../activity/ActivityPanel'
 import { useAddCard, useAddColumn, useBoard, useMoveCard } from '../api/queries'
+import { AccountMenu } from '../auth/AccountMenu'
 import { BoardView } from '../board/BoardView'
+import { CardDetail } from '../board/CardDetail'
+import { MembersPanel } from '../board/MembersPanel'
+import { locateCard } from '../board/moveCard'
 import { useBoardEvents } from '../realtime/useBoardEvents'
 
 export function BoardPage() {
@@ -12,6 +16,9 @@ export function BoardPage() {
   const addColumn = useAddColumn(boardId)
   const addCard = useAddCard(boardId)
   const [notice, setNotice] = useState<string | null>(null)
+  const [openCardId, setOpenCardId] = useState<string | null>(null)
+  const closeCard = useCallback(() => setOpenCardId(null), [])
+  const openCard = board.data && openCardId ? locateCard(board.data, openCardId)?.card : undefined
   const moveCard = useMoveCard(boardId, () =>
     setNotice('Someone else moved this card first. The board now shows their change.'),
   )
@@ -19,9 +26,12 @@ export function BoardPage() {
   return (
     <main className="min-h-dvh">
       <header className="px-6 pt-8 pb-6 sm:px-10">
-        <Link to="/" className="text-sm text-ink-soft hover:text-pen">
-          All boards
-        </Link>
+        <div className="flex items-baseline justify-between gap-4">
+          <Link to="/" className="text-sm text-ink-soft hover:text-pen">
+            All boards
+          </Link>
+          <AccountMenu />
+        </div>
         <h1 className="mt-1 font-condensed text-5xl leading-none font-extrabold sm:text-6xl">
           {board.data?.name ?? ' '}
         </h1>
@@ -65,13 +75,17 @@ export function BoardPage() {
               }}
               onAddCard={(columnId, title) => addCard.mutateAsync({ columnId, title })}
               onAddColumn={(title) => addColumn.mutateAsync(title)}
+              onOpenCard={setOpenCardId}
             />
           </div>
           <div className="px-6 pb-10 sm:px-10 lg:pt-2 lg:pr-10 lg:pl-0">
+            <MembersPanel board={board.data} />
             <ActivityPanel boardId={boardId} status={liveStatus} />
           </div>
         </div>
       ) : null}
+
+      {board.data && openCard ? <CardDetail key={openCard.id} board={board.data} card={openCard} onClose={closeCard} /> : null}
     </main>
   )
 }

@@ -1,5 +1,6 @@
 import { Link, useNavigate } from 'react-router'
 import { useBoards, useCreateBoard } from '../api/queries'
+import { AccountMenu } from '../auth/AccountMenu'
 import { InlineForm } from '../board/InlineForm'
 
 export function BoardsPage() {
@@ -9,7 +10,10 @@ export function BoardsPage() {
 
   return (
     <main className="mx-auto max-w-3xl px-6 py-12 sm:px-10">
-      <h1 className="font-condensed text-6xl leading-none font-extrabold sm:text-7xl">Boards</h1>
+      <div className="flex justify-end">
+        <AccountMenu />
+      </div>
+      <h1 className="mt-2 font-condensed text-6xl leading-none font-extrabold sm:text-7xl">Boards</h1>
 
       <div className="mt-8 max-w-sm">
         <InlineForm
@@ -44,6 +48,9 @@ export function BoardsPage() {
                 className="block py-3 font-condensed text-3xl font-bold hover:text-pen"
               >
                 {board.name}
+                {board.role === 'Member' ? (
+                  <span className="ml-3 font-sans text-sm font-normal text-ink-soft">shared with you</span>
+                ) : null}
               </Link>
             </li>
           ))}

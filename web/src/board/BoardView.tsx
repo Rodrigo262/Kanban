@@ -12,7 +12,7 @@ import {
   type UniqueIdentifier,
 } from '@dnd-kit/core'
 import { arrayMove } from '@dnd-kit/sortable'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { Board, Column } from '../api/types'
 import { CardFace } from './CardFace'
 import { ColumnLane } from './ColumnLane'
@@ -26,6 +26,7 @@ interface BoardViewProps {
   onMoveCard: (move: CardMove, version: number) => void
   onAddCard: (columnId: string, title: string) => Promise<unknown>
   onAddColumn: (title: string) => Promise<unknown>
+  onOpenCard: (cardId: string) => void
 }
 
 /** Which column holds `id`, where `id` is a card id or a column drop zone id. */
@@ -37,7 +38,7 @@ function findColumn(columns: Column[], id: UniqueIdentifier) {
  * The board with drag & drop. While a card is dragged, a local copy of the columns
  * follows the pointer across columns; on drop the final place is sent to the API.
  */
-export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardViewProps) {
+export function BoardView({ board, onMoveCard, onAddCard, onAddColumn, onOpenCard }: BoardViewProps) {
   // Local copy of the columns while dragging. After the drop it is kept only until
   // the cache has a newer board (the optimistic move); keeping it until then avoids
   // a frame where the card jumps back to the column it came from.
@@ -47,10 +48,15 @@ export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardVi
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: kanbanKeyboardCoordinates }),
+    // Enter opens a card, so only Space picks one up.
+    useSensor(KeyboardSensor, {
+      coordinateGetter: kanbanKeyboardCoordinates,
+      keyboardCodes: { start: ['Space'], cancel: ['Escape'], end: ['Space', 'Enter'] },
+    }),
   )
 
   const activeCard = activeId ? locateCard(board, activeId)?.card : undefined
+  const membersById = useMemo(() => new Map(board.members.map((m) => [m.userId, m])), [board.members])
 
   const handleDragStart = ({ active }: DragStartEvent) => {
     setActiveId(String(active.id))
@@ -127,7 +133,13 @@ export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardVi
     >
       <div className="flex items-start gap-8 overflow-x-auto px-6 pt-2 pb-10 sm:px-10">
         {columns.map((column) => (
-          <ColumnLane key={column.id} column={column} onAddCard={onAddCard} />
+          <ColumnLane
+            key={column.id}
+            column={column}
+            membersById={membersById}
+            onAddCard={onAddCard}
+            onOpenCard={onOpenCard}
+          />
         ))}
         <div className="w-72 shrink-0 pt-1">
           <InlineForm
@@ -140,7 +152,13 @@ export function BoardView({ board, onMoveCard, onAddCard, onAddColumn }: BoardVi
         </div>
       </div>
       <DragOverlay dropAnimation={{ duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }}>
-        {activeCard ? <CardFace card={activeCard} lifted /> : null}
+        {activeCard ? (
+          <CardFace
+            card={activeCard}
+            assignee={activeCard.assigneeId ? membersById.get(activeCard.assigneeId) : undefined}
+            lifted
+          />
+        ) : null}
       </DragOverlay>
     </DndContext>
   )
