@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Activity.Api.Messaging;
+using BuildingBlocks.Auth;
 using BuildingBlocks.Contracts;
 using BuildingBlocks.Messaging;
 using Microsoft.AspNetCore.Hosting;
@@ -26,6 +27,19 @@ public sealed class ActivityApiFactory : WebApplicationFactory<Program>, IAsyncL
 
     public string RabbitMqConnectionString => _rabbitMq.GetConnectionString();
 
+    public const string SigningKey = "integration-tests-signing-key-0123456789abcdef";
+
+    public FakeBoardAccess Access { get; } = new();
+
+    /// <summary>A client signed in as a user who can see every board the fake access check allows.</summary>
+    public HttpClient CreateSignedInClient()
+    {
+        var token = Services.GetRequiredService<AccessTokenIssuer>().Issue(Guid.NewGuid(), "ana@example.com", "Ana").Token;
+        var client = CreateClient();
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -35,11 +49,13 @@ public sealed class ActivityApiFactory : WebApplicationFactory<Program>, IAsyncL
             ["Database:MigrateOnStartup"] = "true",
             ["Messaging:RetryDelays:0"] = RetryDelays[0].ToString(),
             ["Messaging:RetryDelays:1"] = RetryDelays[1].ToString(),
+            ["Jwt:SigningKey"] = SigningKey,
         }));
 
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(Failures);
+            services.AddSingleton<IBoardAccess>(Access);
             services.AddScoped<ActivityEventHandler>();
             services.AddScoped<IIntegrationEventHandler, FaultyHandler>();
         });
@@ -113,4 +129,15 @@ public sealed class FaultyHandler(ActivityEventHandler inner, FailureInjector fa
 public sealed class ActivityCollection : ICollectionFixture<ActivityApiFactory>
 {
     public const string Name = "Activity API";
+}
+
+/// <summary>Stands in for Boards.Api's membership check: every board is accessible unless denied.</summary>
+public sealed class FakeBoardAccess : BuildingBlocks.Auth.IBoardAccess
+{
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> _denied = new();
+
+    public void Deny(Guid boardId) => _denied[boardId] = true;
+
+    public Task<bool> CanAccessAsync(Guid boardId, string accessToken, CancellationToken ct) =>
+        Task.FromResult(!_denied.ContainsKey(boardId) && accessToken.Length > 0);
 }

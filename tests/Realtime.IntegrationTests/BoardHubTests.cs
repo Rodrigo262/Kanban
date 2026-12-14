@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BuildingBlocks.Contracts;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using RabbitMQ.Client;
 using Realtime.Hub;
@@ -48,6 +49,29 @@ public class BoardHubTests(RealtimeHubFactory factory) : IClassFixture<RealtimeH
         await Task.Delay(1000);
         received.Task.IsCompleted.ShouldBeFalse();
         await connection.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Connecting_WithoutAToken_IsRejected()
+    {
+        await using var connection = factory.CreateHubConnection(token: "");
+
+        var ex = await Should.ThrowAsync<HttpRequestException>(() => connection.StartAsync());
+
+        ex.StatusCode.ShouldBe(System.Net.HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task JoiningABoardTheUserIsNotIn_Fails()
+    {
+        var boardId = Guid.NewGuid();
+        factory.Access.Deny(boardId);
+        await using var connection = factory.CreateHubConnection();
+        await connection.StartAsync();
+
+        var ex = await Should.ThrowAsync<HubException>(() => connection.InvokeAsync(nameof(BoardHub.JoinBoard), boardId));
+
+        ex.Message.ShouldContain("Board not found.");
     }
 
     private async Task<(HubConnection Connection, TaskCompletionSource<JsonElement> Received)> ConnectAsync(Guid boardId)

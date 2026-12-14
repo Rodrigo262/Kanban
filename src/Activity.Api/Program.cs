@@ -2,6 +2,7 @@ using Activity.Api.Endpoints;
 using Activity.Api.Infrastructure;
 using Activity.Api.Messaging;
 using BuildingBlocks;
+using BuildingBlocks.Auth;
 using BuildingBlocks.Messaging;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +13,9 @@ builder.Services.AddDbContext<ActivityDbContext>(options =>
 builder.Services.AddHealthChecks().AddDbContextCheck<ActivityDbContext>("postgres");
 builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
+
+builder.Services.AddKanbanAuthentication(builder.Configuration);
+builder.Services.AddBoardAccess(builder.Configuration);
 
 builder.Services.AddRabbitMq();
 builder.Services.AddEventConsumer<ActivityEventHandler>(builder.Configuration, new ConsumerOptions
@@ -25,6 +29,8 @@ var app = builder.Build();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapOpenApi();
 app.MapHealthChecks("/health");
 app.MapActivityEndpoints();

@@ -10,19 +10,27 @@ public static class ActivityText
         if (@event is not BoardEvent boardEvent)
             return null;
 
+        // "Ana moved “Login” from To do to Done": the actor comes from the access token in Boards.Api.
+        var who = string.IsNullOrWhiteSpace(@event.ActorName) ? "Someone" : @event.ActorName;
         (string? Summary, Guid? CardId) text = @event switch
         {
-            BoardCreated e => ($"Board “{e.Name}” created", null),
-            BoardRenamed e => ($"Board renamed from “{e.OldName}” to “{e.Name}”", null),
-            ColumnCreated e => ($"Column “{e.Title}” added", null),
-            ColumnRenamed e => ($"Column “{e.OldTitle}” renamed to “{e.Title}”", null),
-            ColumnMoved e => ($"Column “{e.Title}” moved to position {e.Position + 1}", null),
-            ColumnDeleted e => ($"Column “{e.Title}” deleted", null),
-            CardCreated e => ($"“{e.Title}” added to {e.ColumnTitle}", e.CardId),
-            CardUpdated e => ($"“{e.Title}” edited", e.CardId),
-            CardMoved e when e.FromColumnId == e.ToColumnId => ($"“{e.Title}” reordered in {e.ToColumnTitle}", e.CardId),
-            CardMoved e => ($"“{e.Title}” moved from {e.FromColumnTitle} to {e.ToColumnTitle}", e.CardId),
-            CardDeleted e => ($"“{e.Title}” deleted from {e.ColumnTitle}", e.CardId),
+            BoardCreated e => ($"{who} created the board “{e.Name}”", null),
+            BoardRenamed e => ($"{who} renamed the board from “{e.OldName}” to “{e.Name}”", null),
+            MemberAdded e => ($"{who} added {e.DisplayName} to the board", null),
+            MemberRemoved e when e.UserId == e.ActorId => ($"{e.DisplayName} left the board", null),
+            MemberRemoved e => ($"{who} removed {e.DisplayName} from the board", null),
+            ColumnCreated e => ($"{who} added the column “{e.Title}”", null),
+            ColumnRenamed e => ($"{who} renamed the column “{e.OldTitle}” to “{e.Title}”", null),
+            ColumnMoved e => ($"{who} moved the column “{e.Title}” to position {e.Position + 1}", null),
+            ColumnDeleted e => ($"{who} deleted the column “{e.Title}”", null),
+            CardCreated e => ($"{who} added “{e.Title}” to {e.ColumnTitle}", e.CardId),
+            CardUpdated e => ($"{who} edited “{e.Title}”", e.CardId),
+            CardMoved e when e.FromColumnId == e.ToColumnId => ($"{who} reordered “{e.Title}” in {e.ToColumnTitle}", e.CardId),
+            CardMoved e => ($"{who} moved “{e.Title}” from {e.FromColumnTitle} to {e.ToColumnTitle}", e.CardId),
+            CardAssigned { AssigneeId: null } e => ($"{who} unassigned “{e.Title}”", e.CardId),
+            CardAssigned e when e.AssigneeId == e.ActorId => ($"{who} took “{e.Title}”", e.CardId),
+            CardAssigned e => ($"{who} assigned “{e.Title}” to {e.AssigneeName ?? "someone"}", e.CardId),
+            CardDeleted e => ($"{who} deleted “{e.Title}” from {e.ColumnTitle}", e.CardId),
             _ => (null, null),
         };
 

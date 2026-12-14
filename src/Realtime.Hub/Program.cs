@@ -1,10 +1,13 @@
 using BuildingBlocks;
+using BuildingBlocks.Auth;
 using BuildingBlocks.Messaging;
 using Realtime.Hub;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddSignalR();
+builder.Services.AddKanbanAuthentication(builder.Configuration);
+builder.Services.AddBoardAccess(builder.Configuration);
 builder.Services.AddHealthChecks();
 builder.Services.AddRabbitMq();
 // One durable queue for the hub. Running several hub instances would need a queue per
@@ -17,6 +20,9 @@ builder.Services.AddEventConsumer<BoardEventForwarder>(builder.Configuration, ne
 });
 
 var app = builder.Build();
+
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.MapHealthChecks("/health");
 app.MapHub<BoardHub>(BoardHub.Path);

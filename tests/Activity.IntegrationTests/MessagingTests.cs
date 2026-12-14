@@ -9,7 +9,7 @@ namespace Activity.IntegrationTests;
 [Collection(ActivityCollection.Name)]
 public class MessagingTests(ActivityApiFactory factory) : IAsyncLifetime
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _client = factory.CreateSignedInClient();
     private TestBroker _broker = null!;
 
     public async Task InitializeAsync() => _broker = await TestBroker.ConnectAsync(factory.RabbitMqConnectionString);
@@ -40,7 +40,7 @@ public class MessagingTests(ActivityApiFactory factory) : IAsyncLifetime
         var entries = await WaitForHistoryAsync(boardId, count: 1);
         entries[0].Id.ShouldBe(moved.EventId);
         entries[0].Type.ShouldBe("CardMoved");
-        entries[0].Summary.ShouldBe("“Login” moved from To do to Done");
+        entries[0].Summary.ShouldBe("Someone moved “Login” from To do to Done");
         entries[0].CardId.ShouldBe(moved.CardId);
     }
 
@@ -131,7 +131,28 @@ public class MessagingTests(ActivityApiFactory factory) : IAsyncLifetime
         await WaitForHistoryAsync(boardId, count: 3);
         var latest = await _client.GetFromJsonAsync<List<ActivityEntryResponse>>($"/api/activity/boards/{boardId}?limit=2");
 
-        latest!.Select(e => e.Summary).ShouldBe(["“Card 2” added to To do", "“Card 1” added to To do"]);
+        latest!.Select(e => e.Summary).ShouldBe(["Someone added “Card 2” to To do", "Someone added “Card 1” to To do"]);
+    }
+
+    [Fact]
+    public async Task History_WithoutAToken_Returns401()
+    {
+        var response = await factory.CreateClient().GetAsync($"/api/activity/boards/{Guid.NewGuid()}");
+
+        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task History_OfABoardTheUserIsNotIn_Returns404()
+    {
+        var boardId = Guid.NewGuid();
+        await _broker.PublishAsync(Created(boardId, "Secret"));
+        await WaitForHistoryAsync(boardId, count: 1);
+        factory.Access.Deny(boardId);
+
+        var response = await _client.GetAsync($"/api/activity/boards/{boardId}");
+
+        response.StatusCode.ShouldBe(System.Net.HttpStatusCode.NotFound);
     }
 
     private Task<List<ActivityEntryResponse>> GetHistoryAsync(Guid boardId) =>
