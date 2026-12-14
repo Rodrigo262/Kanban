@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw/http'
 import { describe, expect, it } from 'vitest'
-import { boardKeys, moveCardKey } from '../api/queries'
+import { boardKeys, moveCardKey, useActivity } from '../api/queries'
 import { FakeHubConnection } from '../test/fakeSignalR'
 import { sampleBoard } from '../test/fixtures'
 import { createTestQueryClient, wrapperFor } from '../test/render'
@@ -47,6 +47,29 @@ describe('useBoardEvents', () => {
 
     expect(queryClient.getQueryState(boardKeys.detail('b1'))?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(['activity', 'b1'])).toBeUndefined() // nothing cached yet, nothing to reload
+  })
+
+  it('loads the activity again until it includes the event that arrived', async () => {
+    // Activity.Api stores the event only after the second request.
+    let activityRequests = 0
+    server.use(
+      http.get('*/api/activity/boards/b1', () => {
+        activityRequests++
+        const stored = { id: 'e1', type: 'CardMoved', summary: 'Ana moved “Login”', cardId: null, occurredAt: '' }
+        return HttpResponse.json(activityRequests >= 3 ? [stored] : [])
+      }),
+    )
+    const queryClient = createTestQueryClient()
+    const hook = renderHook(() => ({ status: useBoardEvents('b1'), activity: useActivity('b1') }), {
+      wrapper: wrapperFor(queryClient),
+    })
+    await waitFor(() => expect(hook.result.current.status).toBe('live'))
+    await waitFor(() => expect(hook.result.current.activity.data).toEqual([]))
+
+    act(() => FakeHubConnection.latest().emit('boardEvent', event('b1')))
+
+    await waitFor(() => expect(hook.result.current.activity.data?.map((e) => e.id)).toEqual(['e1']), { timeout: 3000 })
+    expect(activityRequests).toBe(3)
   })
 
   it('ignores changes of other boards', async () => {

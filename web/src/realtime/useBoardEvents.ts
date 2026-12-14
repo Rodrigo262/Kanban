@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { getAccessToken } from '../api/client'
 import { activityKeys, boardKeys, moveCardKey } from '../api/queries'
+import type { ActivityEntry } from '../api/types'
 
 export type LiveStatus = 'connecting' | 'live' | 'offline'
 
@@ -16,6 +17,11 @@ export interface BoardEventMessage {
 }
 
 export const hubPath = '/hubs/boards'
+
+/** Waits before asking Activity.Api again for an event it has not stored yet. */
+export const activityRetryDelaysMs = [250, 500, 1000, 2000]
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
  * Keeps the board and its activity up to date while it is open: joins the board's group
@@ -34,8 +40,22 @@ export function useBoardEvents(boardId: string): LiveStatus {
       .configureLogging(LogLevel.Warning)
       .build()
 
-    const refresh = () => {
-      void queryClient.invalidateQueries({ queryKey: activityKeys.board(boardId) })
+    // Activity.Api and Realtime.Hub read the same event separately, so the event can reach
+    // this page before Activity.Api has stored it. The activity is loaded again until it
+    // includes the event (an entry's id is the id of its event), waiting a bit longer each time.
+    const refreshActivity = async (eventId?: string) => {
+      const key = activityKeys.board(boardId)
+      for (const delay of [...activityRetryDelaysMs, null]) {
+        await queryClient.invalidateQueries({ queryKey: key })
+        const entries = queryClient.getQueryData<ActivityEntry[]>(key)
+        if (disposed || !eventId || !entries || entries.some((entry) => entry.id === eventId)) return
+        if (delay === null) return
+        await sleep(delay)
+      }
+    }
+
+    const refresh = (eventId?: string) => {
+      void refreshActivity(eventId)
       // While a move of ours is in flight, a reload could briefly undo its optimistic
       // update; the move reloads the board itself when it finishes.
       if (queryClient.isMutating({ mutationKey: moveCardKey(boardId) }) === 0) {
@@ -49,7 +69,7 @@ export function useBoardEvents(boardId: string): LiveStatus {
     }
 
     connection.on('boardEvent', (message: BoardEventMessage) => {
-      if (message.boardId === boardId) refresh()
+      if (message.boardId === boardId) refresh(message.eventId)
     })
     connection.onreconnecting(() => setStatus('connecting'))
     connection.onreconnected(async () => {
