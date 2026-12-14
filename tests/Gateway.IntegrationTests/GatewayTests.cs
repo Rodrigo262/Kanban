@@ -83,3 +83,18 @@ public class AuthRateLimitTests(GatewayFactory factory) : IClassFixture<GatewayF
         factory.Received.Count(r => r.Path == "/api/auth/login").ShouldBe(GatewayFactory.AuthPermitLimit);
     }
 }
+
+/// <summary>The web app refreshes on every page load, so reloading must not spend the sign-in limit.</summary>
+public class SessionRefreshLimitTests(GatewayFactory factory) : IClassFixture<GatewayFactory>
+{
+    [Fact]
+    public async Task Refresh_IsNotLimitedLikeSignIn()
+    {
+        var client = factory.CreateClient();
+
+        for (var i = 0; i < GatewayFactory.AuthPermitLimit * 3; i++)
+            (await client.PostAsync("/api/auth/refresh", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await client.PostAsync("/api/auth/login", null)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+}
