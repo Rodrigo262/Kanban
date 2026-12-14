@@ -5,14 +5,14 @@
     "ghcr.io/devcontainers/features/node:1": { "version": "22" },
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
   },
-  "forwardPorts": [5173, 5001, 15672, 8025],
+  "forwardPorts": [5173, 5100, 15672, 8025],
   "portsAttributes": {
     "5173": { "label": "Web" },
-    "5001": { "label": "Boards API" },
+    "5100": { "label": "Gateway" },
     "15672": { "label": "RabbitMQ UI" },
     "8025": { "label": "Mailpit" }
   },
-  "postCreateCommand": "dotnet restore && cd web && npm ci",
+  "postCreateCommand": "dotnet restore && (cd web && npm ci) && (cd tests/e2e && npm ci && npx playwright install --with-deps chromium)",
   "customizations": {
     "vscode": {
       "extensions": ["ms-dotnettools.csdevkit", "ms-azuretools.vscode-docker", "oxc.oxc-vscode"]

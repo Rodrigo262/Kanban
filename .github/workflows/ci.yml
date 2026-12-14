@@ -34,8 +34,43 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  docker:
+  # The whole stack in Docker, the example data loaded, and Playwright driving Chromium against it.
+  e2e:
     runs-on: ubuntu-latest
+    env:
+      # Every test signs people up from the same address; the default limit is 10 a minute.
+      AUTH_RATE_LIMIT: "1000"
+    defaults:
+      run:
+        working-directory: tests/e2e
     steps:
       - uses: actions/checkout@v4
-      - run: docker compose build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: Start the stack
+        run: docker compose up -d --build
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for the web app, the gateway and the example data
+        run: |
+          for i in $(seq 1 60); do
+            status=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' \
+              -d '{"email":"ana@example.com","password":"kanban-demo"}' http://localhost:5173/api/auth/login || true)
+            [ "$status" = "200" ] && exit 0
+            sleep 3
+          done
+          docker compose ps; exit 1
+      - run: npx tsc -p .
+      - run: npx playwright test
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report
+          retention-days: 7
