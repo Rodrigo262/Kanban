@@ -4,13 +4,12 @@ Tablero Kanban colaborativo en tiempo real: frontend en React y microservicios e
 
 ## Estado
 
-- **Semana 1:** `Boards.Api` con EF Core y PostgreSQL, API REST de tableros, columnas y tarjetas, bloqueo optimista (409 al mover con una versión antigua), tests unitarios del dominio y tests de integración con Testcontainers.
-- **Semana 2:** frontend en React con la lista de tableros y el tablero con drag & drop (dnd-kit), actualizaciones optimistas que se deshacen si la API responde con error o conflicto, y tests de componentes con Vitest.
+- **API de tableros:** `Boards.Api` con EF Core y PostgreSQL, API REST de tableros, columnas y tarjetas, bloqueo optimista (409 al mover con una versión antigua), tests unitarios del dominio y tests de integración con Testcontainers.
+- **Frontend:** React con la lista de tableros y el tablero con drag & drop (dnd-kit), actualizaciones optimistas que se deshacen si la API responde con error o conflicto, y tests de componentes con Vitest.
+- **Mensajería y tiempo real:** `Boards.Api` publica cada cambio en RabbitMQ con un Outbox transaccional; `Activity.Api` guarda el historial de cada tablero y `Realtime.Hub` lo reenvía por SignalR, de modo que el tablero y el panel de actividad se actualizan solos en todas las pestañas que lo tienen abierto. Tests de mensajería con RabbitMQ en Testcontainers.
+- **Usuarios y colaboración:** cuentas con `Identity.Api` (registro, login, JWT y refresh tokens rotatorios), un `Gateway` con YARP como única entrada (valida el token y limita peticiones), tableros compartidos con miembros, asignación de tarjetas con email al asignado (`Notifications.Worker` + Mailpit), edición de tarjetas con aviso de conflicto (409) en la web y tests de arquitectura con NetArchTest.
 
-- **Semana 3:** `Boards.Api` publica cada cambio en RabbitMQ con un Outbox transaccional; `Activity.Api` guarda el historial de cada tablero y `Realtime.Hub` lo reenvía por SignalR, de modo que el tablero y el panel de actividad se actualizan solos en todas las pestañas que lo tienen abierto. Tests de mensajería con RabbitMQ en Testcontainers.
-- **Semana 4:** cuentas de usuario con `Identity.Api` (registro, login, JWT y refresh tokens rotatorios), un `Gateway` con YARP como única entrada (valida el token y limita peticiones), tableros compartidos con miembros, asignación de tarjetas con email al asignado (`Notifications.Worker` + Mailpit), edición de tarjetas con aviso de conflicto (409) en la web y tests de arquitectura con NetArchTest.
-
-Pendiente para la Semana 5: tests end-to-end con Playwright, datos de ejemplo (seed) y demo. Fuera del plan de momento: comentarios en tarjetas y avatares de quién está conectado al tablero.
+Pendiente: tests end-to-end con Playwright, datos de ejemplo (seed) y demo. Fuera del plan de momento: comentarios en tarjetas y avatares de quién está conectado al tablero.
 
 ## Arrancar
 
@@ -36,7 +35,7 @@ Los servicios publican también su propio puerto para abrir Scalar o llamarlos d
 
 Las migraciones se aplican solas al arrancar (`Database:MigrateOnStartup`, activo en Development y en el compose). Cada servicio con datos tiene su propia base de datos en el mismo PostgreSQL: `identity`, `boards`, `activity` y `notifications`.
 
-> Los tableros creados antes de la Semana 4 no tienen miembros, así que nadie los ve. Para empezar de cero: `docker compose down -v`.
+> Los tableros creados antes de que existieran los miembros no tienen ninguno, así que nadie los ve. Para empezar de cero: `docker compose down -v`.
 
 ## Frontend
 
@@ -115,7 +114,7 @@ También hay un archivo [`Boards.Api.http`](src/Boards.Api/Boards.Api.http) con 
 - Permisos: el agregado `Board` tiene sus miembros (`Owner` o `Member`) y decide quién puede hacer qué: cualquier miembro edita columnas y tarjetas, solo el dueño renombra, borra o gestiona personas, el dueño no puede salir y al quitar a alguien sus tarjetas quedan sin asignar. `Boards.Api` guarda una copia de los usuarios (`users`) que llena al recibir `UserRegistered`, para buscar por email y mostrar nombres sin llamar a Identity.
 - Bloqueo optimista: cada tarjeta tiene una `Version` que sube al editarla, moverla o asignarla (no cuando se renumera porque se mueve otra). El cliente envía la versión que conoce; si no coincide, el dominio responde 409. Además, `Version` es token de concurrencia de EF Core, así que dos peticiones simultáneas con la misma versión también acaban en un 200 y un 409.
 
-## Identidad, gateway y notificaciones (Semana 4)
+## Identidad, gateway y notificaciones
 
 ```
 navegador ──▶ Nginx (web) ──▶ Gateway (YARP) ──┬─ /api/auth/**      ▶ Identity.Api   (sin token, 10 por minuto e IP)
@@ -136,7 +135,7 @@ Limitaciones conocidas:
 - La cookie lleva `Secure` solo cuando la petición llega por HTTPS; en local va por HTTP.
 - No hay verificación de email ni recuperación de contraseña.
 
-## Mensajería (Semana 3)
+## Mensajería
 
 ```
 Boards.Api ──(misma transacción)──▶ outbox_messages ──▶ OutboxDispatcher ──▶ exchange boards.events (topic)
