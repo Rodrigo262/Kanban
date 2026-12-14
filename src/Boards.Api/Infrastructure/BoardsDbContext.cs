@@ -7,6 +7,16 @@ namespace Boards.Api.Infrastructure;
 public sealed class BoardsDbContext(DbContextOptions<BoardsDbContext> options) : DbContext(options)
 {
     public DbSet<Board> Boards => Set<Board>();
+    public DbSet<UserProfile> Users => Set<UserProfile>();
+
+    /// <summary>Inserts or updates a user profile in one statement, safe against concurrent writers.</summary>
+    public Task UpsertUserAsync(Guid id, string email, string displayName, CancellationToken ct) =>
+        Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO users ("Id", "Email", "NormalizedEmail", "DisplayName")
+            VALUES ({id}, {email}, {UserProfile.Normalize(email)}, {displayName})
+            ON CONFLICT ("Id") DO UPDATE SET "Email" = EXCLUDED."Email",
+                "NormalizedEmail" = EXCLUDED."NormalizedEmail", "DisplayName" = EXCLUDED."DisplayName"
+            """, ct);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,6 +33,32 @@ public sealed class BoardsDbContext(DbContextOptions<BoardsDbContext> options) :
                 .HasForeignKey(c => c.BoardId)
                 .OnDelete(DeleteBehavior.Cascade);
             board.Navigation(b => b.Columns).HasField("_columns").UsePropertyAccessMode(PropertyAccessMode.Field);
+
+            board.HasMany(b => b.Members)
+                .WithOne()
+                .HasForeignKey(m => m.BoardId)
+                .OnDelete(DeleteBehavior.Cascade);
+            board.Navigation(b => b.Members).HasField("_members").UsePropertyAccessMode(PropertyAccessMode.Field);
+        });
+
+        modelBuilder.Entity<BoardMember>(member =>
+        {
+            member.ToTable("board_members");
+            member.HasKey(m => new { m.BoardId, m.UserId });
+            member.Property(m => m.Role).HasConversion<string>().HasMaxLength(20);
+            // "Which boards is this user in?" is the board list query.
+            member.HasIndex(m => m.UserId);
+        });
+
+        modelBuilder.Entity<UserProfile>(user =>
+        {
+            user.ToTable("users");
+            user.HasKey(u => u.Id);
+            user.Property(u => u.Id).ValueGeneratedNever();
+            user.Property(u => u.Email).HasMaxLength(256);
+            user.Property(u => u.NormalizedEmail).HasMaxLength(256);
+            user.HasIndex(u => u.NormalizedEmail);
+            user.Property(u => u.DisplayName).HasMaxLength(60);
         });
 
         modelBuilder.Entity<Column>(column =>

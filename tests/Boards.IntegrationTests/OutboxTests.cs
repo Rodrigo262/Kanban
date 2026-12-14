@@ -13,7 +13,7 @@ namespace Boards.IntegrationTests;
 [Collection(ApiCollection.Name)]
 public class OutboxTests(BoardsApiFactory factory)
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _client = factory.CreateUser().Client;
 
     [Fact]
     public async Task MoveCard_PublishesCardMovedWithColumnNames()
@@ -36,6 +36,7 @@ public class OutboxTests(BoardsApiFactory factory)
         body.GetProperty("fromColumnTitle").GetString().ShouldBe("To do");
         body.GetProperty("toColumnTitle").GetString().ShouldBe("Done");
         body.GetProperty("version").GetInt32().ShouldBe(2);
+        body.GetProperty("actorName").GetString().ShouldBe("Ana");
     }
 
     [Fact]

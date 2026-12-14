@@ -23,9 +23,12 @@ public sealed class Card
     public string? Description { get; private set; }
     public int Position { get; internal set; }
 
+    /// <summary>The board member responsible for the card, if any.</summary>
+    public Guid? AssigneeId { get; private set; }
+
     /// <summary>
     /// Optimistic concurrency token: increases on every change made to this card by a user
-    /// (edit or move). Re-numbering caused by other cards moving does not change it.
+    /// (edit, move or assignment). Re-numbering caused by other cards moving does not change it.
     /// </summary>
     public int Version { get; private set; }
 
@@ -40,6 +43,16 @@ public sealed class Card
         Title = Guard.RequiredText(title, "Card title", TitleMaxLength);
         Description = Guard.OptionalText(description, "Card description", DescriptionMaxLength);
         Version++;
+    }
+
+    /// <summary>Returns false when the card already had that assignee (nothing changes).</summary>
+    internal bool AssignTo(Guid? assigneeId)
+    {
+        if (AssigneeId == assigneeId)
+            return false;
+        AssigneeId = assigneeId;
+        Version++;
+        return true;
     }
 
     internal void MoveTo(Guid columnId)

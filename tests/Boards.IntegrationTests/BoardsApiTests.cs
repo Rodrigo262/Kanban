@@ -9,7 +9,7 @@ namespace Boards.IntegrationTests;
 [Collection(ApiCollection.Name)]
 public class BoardsApiTests(BoardsApiFactory factory)
 {
-    private readonly HttpClient _client = factory.CreateClient();
+    private readonly HttpClient _client = factory.CreateUser().Client;
 
     [Fact]
     public async Task Health_ReturnsOk()

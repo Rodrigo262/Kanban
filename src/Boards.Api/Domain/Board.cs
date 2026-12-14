@@ -1,27 +1,74 @@
 namespace Boards.Api.Domain;
 
 /// <summary>
-/// Aggregate root: a board owns its columns, and columns own their cards.
-/// Every change goes through this class so positions stay contiguous (0..n-1).
+/// Aggregate root: a board owns its members and columns, and columns own their cards.
+/// Every change goes through this class so positions stay contiguous (0..n-1) and only
+/// members are assigned to cards.
 /// </summary>
 public sealed class Board
 {
     public const int NameMaxLength = 100;
 
     private readonly List<Column> _columns = [];
+    private readonly List<BoardMember> _members = [];
 
     private Board() { } // EF Core
 
-    public Board(string name)
+    public Board(string name, Guid ownerId, DateTimeOffset createdAt)
     {
         Id = Guid.CreateVersion7();
         Name = Guard.RequiredText(name, "Board name", NameMaxLength);
+        _members.Add(new BoardMember(Id, ownerId, BoardRole.Owner, createdAt));
     }
 
     public Guid Id { get; private set; }
     public string Name { get; private set; } = null!;
 
     public IReadOnlyList<Column> Columns => [.. _columns.OrderBy(c => c.Position)];
+
+    public IReadOnlyList<BoardMember> Members => [.. _members.OrderBy(m => m.JoinedAt)];
+
+    public bool IsMember(Guid userId) => _members.Any(m => m.UserId == userId);
+
+    /// <summary>
+    /// Non-members get "not found", the same as for a board that does not exist, so ids
+    /// cannot be used to discover other people's boards.
+    /// </summary>
+    public BoardMember EnsureMember(Guid userId) =>
+        _members.FirstOrDefault(m => m.UserId == userId) ?? throw new NotFoundException("Board", Id);
+
+    public void EnsureOwner(Guid userId)
+    {
+        if (EnsureMember(userId).Role != BoardRole.Owner)
+            throw new ForbiddenException("Only the board owner can do this.");
+    }
+
+    public BoardMember AddMember(Guid userId, DateTimeOffset joinedAt)
+    {
+        if (IsMember(userId))
+            throw new ConflictException("This person is already a member of the board.");
+        var member = new BoardMember(Id, userId, BoardRole.Member, joinedAt);
+        _members.Add(member);
+        return member;
+    }
+
+    /// <summary>
+    /// The owner removes anyone else; a member can only remove themselves (leave). Their
+    /// cards are left unassigned.
+    /// </summary>
+    public void RemoveMember(Guid userId, Guid removedBy)
+    {
+        var member = EnsureMember(userId);
+        var remover = EnsureMember(removedBy);
+        if (member.Role == BoardRole.Owner)
+            throw new DomainException("The owner cannot leave the board; delete it instead.");
+        if (userId != removedBy && remover.Role != BoardRole.Owner)
+            throw new ForbiddenException("Only the board owner can remove other members.");
+
+        _members.Remove(member);
+        foreach (var card in _columns.SelectMany(c => c.CardsInternal).Where(c => c.AssigneeId == userId))
+            card.AssignTo(null);
+    }
 
     public void Rename(string name) => Name = Guard.RequiredText(name, "Board name", NameMaxLength);
 
@@ -92,6 +139,16 @@ public sealed class Board
         card.MoveTo(target.Id);
         Guard.InsertAt(targetCards, card, position, (c, p) => c.Position = p);
         return card;
+    }
+
+    /// <summary>Assigns the card to a board member, or unassigns it with null. Returns false if nothing changed.</summary>
+    public bool AssignCard(Guid cardId, Guid? assigneeId, int expectedVersion, out Card card)
+    {
+        card = GetCard(cardId);
+        card.EnsureVersion(expectedVersion);
+        if (assigneeId is { } id && !IsMember(id))
+            throw new DomainException("Cards can only be assigned to members of the board.");
+        return card.AssignTo(assigneeId);
     }
 
     public void RemoveCard(Guid cardId)

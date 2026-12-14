@@ -10,13 +10,14 @@ namespace Boards.Api.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            // Messages written before this migration all went to boards.events.
             migrationBuilder.AddColumn<string>(
                 name: "Exchange",
                 table: "outbox_messages",
                 type: "character varying(100)",
                 maxLength: 100,
                 nullable: false,
-                defaultValue: "");
+                defaultValue: "boards.events");
         }
 
         /// <inheritdoc />

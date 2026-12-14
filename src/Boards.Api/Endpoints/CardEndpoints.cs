@@ -27,6 +27,12 @@ public static class CardEndpoints
             .WithDescription("Positions are zero-based and the other cards are renumbered. Send the card's current version; a stale version returns 409 Conflict.")
             .ProducesProblem(StatusCodes.Status409Conflict);
 
+        cards.MapPost("/{cardId:guid}/assign", async Task<Ok<CardResponse>> (Guid boardId, Guid cardId, AssignCardRequest request, IBoardService service, CancellationToken ct) =>
+                TypedResults.Ok(await service.AssignCardAsync(boardId, cardId, request, ct)))
+            .WithName("AssignCard").WithSummary("Assign a card to a board member, or unassign it")
+            .WithDescription("Send assigneeId null to unassign, and the card's current version (409 if stale). The new assignee gets an email.")
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
         cards.MapDelete("/{cardId:guid}", async Task<NoContent> (Guid boardId, Guid cardId, IBoardService service, CancellationToken ct) =>
             {
                 await service.DeleteCardAsync(boardId, cardId, ct);

@@ -37,9 +37,35 @@ namespace Boards.Api.Infrastructure.Migrations
                     b.ToTable("boards", (string)null);
                 });
 
+            modelBuilder.Entity("Boards.Api.Domain.BoardMember", b =>
+                {
+                    b.Property<Guid>("BoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("JoinedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.HasKey("BoardId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("board_members", (string)null);
+                });
+
             modelBuilder.Entity("Boards.Api.Domain.Card", b =>
                 {
                     b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AssigneeId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("ColumnId")
@@ -91,6 +117,33 @@ namespace Boards.Api.Infrastructure.Migrations
                     b.ToTable("columns", (string)null);
                 });
 
+            modelBuilder.Entity("Boards.Api.Domain.UserProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<string>("NormalizedEmail")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedEmail");
+
+                    b.ToTable("users", (string)null);
+                });
+
             modelBuilder.Entity("BuildingBlocks.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -136,6 +189,15 @@ namespace Boards.Api.Infrastructure.Migrations
                     b.ToTable("outbox_messages", (string)null);
                 });
 
+            modelBuilder.Entity("Boards.Api.Domain.BoardMember", b =>
+                {
+                    b.HasOne("Boards.Api.Domain.Board", null)
+                        .WithMany("Members")
+                        .HasForeignKey("BoardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Boards.Api.Domain.Card", b =>
                 {
                     b.HasOne("Boards.Api.Domain.Column", null)
@@ -157,6 +219,8 @@ namespace Boards.Api.Infrastructure.Migrations
             modelBuilder.Entity("Boards.Api.Domain.Board", b =>
                 {
                     b.Navigation("Columns");
+
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("Boards.Api.Domain.Column", b =>

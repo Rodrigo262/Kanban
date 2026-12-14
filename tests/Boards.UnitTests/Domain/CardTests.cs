@@ -5,7 +5,7 @@ namespace Boards.UnitTests.Domain;
 
 public class CardTests
 {
-    private readonly Board _board = new("Sprint 1");
+    private readonly Board _board = new("Sprint 1", Guid.NewGuid(), DateTimeOffset.UtcNow);
     private readonly Column _todo;
     private readonly Column _done;
 
