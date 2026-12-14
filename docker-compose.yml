@@ -1,3 +1,15 @@
+# Settings every .NET service shares. The signing key is for local use only: any real
+# environment sets its own secret (for example from a secrets manager), never this one.
+x-dotnet: &dotnet
+  ConnectionStrings__RabbitMQ: amqp://guest:guest@rabbitmq:5672
+  Jwt__SigningKey: local-docker-compose-signing-key-change-me-0123456789
+  Database__MigrateOnStartup: "true"
+  Services__Boards: http://boards-api:8080
+
+x-depends-on-infrastructure: &depends-on-infrastructure
+  postgres: { condition: service_healthy }
+  rabbitmq: { condition: service_healthy }
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -24,40 +36,67 @@ services:
     image: axllent/mailpit:latest
     ports: ["1025:1025", "8025:8025"]
 
+  # Single entry point. The web app (Nginx) sends /api and /hubs here.
+  gateway:
+    build: { context: ., dockerfile: src/Gateway/Dockerfile }
+    ports: ["5100:8080"]
+    environment:
+      <<: *dotnet
+      ReverseProxy__Clusters__identity__Destinations__identity-api__Address: http://identity-api:8080
+      ReverseProxy__Clusters__boards__Destinations__boards-api__Address: http://boards-api:8080
+      ReverseProxy__Clusters__activity__Destinations__activity-api__Address: http://activity-api:8080
+      ReverseProxy__Clusters__realtime__Destinations__realtime-hub__Address: http://realtime-hub:8080
+    depends_on: [identity-api, boards-api, activity-api, realtime-hub]
+
+  # The services also publish their own ports, to open Scalar or call them directly while developing.
+  identity-api:
+    build: { context: ., dockerfile: src/Identity.Api/Dockerfile }
+    ports: ["5004:8080"]
+    environment:
+      <<: *dotnet
+      ConnectionStrings__Identity: Host=postgres;Database=identity;Username=kanban;Password=kanban;GSS Encryption Mode=Disable
+    depends_on: *depends-on-infrastructure
+
   boards-api:
     build: { context: ., dockerfile: src/Boards.Api/Dockerfile }
     ports: ["5001:8080"]
     environment:
+      <<: *dotnet
       ConnectionStrings__Boards: Host=postgres;Database=boards;Username=kanban;Password=kanban;GSS Encryption Mode=Disable
-      ConnectionStrings__RabbitMQ: amqp://guest:guest@rabbitmq:5672
-      Database__MigrateOnStartup: "true"
-    depends_on:
-      postgres: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+    depends_on: *depends-on-infrastructure
 
   activity-api:
     build: { context: ., dockerfile: src/Activity.Api/Dockerfile }
     ports: ["5002:8080"]
     environment:
+      <<: *dotnet
       ConnectionStrings__Activity: Host=postgres;Database=activity;Username=kanban;Password=kanban;GSS Encryption Mode=Disable
-      ConnectionStrings__RabbitMQ: amqp://guest:guest@rabbitmq:5672
-      Database__MigrateOnStartup: "true"
-    depends_on:
-      postgres: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+    depends_on: *depends-on-infrastructure
 
   realtime-hub:
     build: { context: ., dockerfile: src/Realtime.Hub/Dockerfile }
     ports: ["5003:8080"]
     environment:
-      ConnectionStrings__RabbitMQ: amqp://guest:guest@rabbitmq:5672
+      <<: *dotnet
     depends_on:
       rabbitmq: { condition: service_healthy }
+
+  notifications-worker:
+    build: { context: ., dockerfile: src/Notifications.Worker/Dockerfile }
+    environment:
+      <<: *dotnet
+      ConnectionStrings__Notifications: Host=postgres;Database=notifications;Username=kanban;Password=kanban;GSS Encryption Mode=Disable
+      Email__SmtpHost: mailpit
+      Email__SmtpPort: "1025"
+      Email__AppBaseUrl: http://localhost:5173
+    depends_on:
+      <<: *depends-on-infrastructure
+      mailpit: { condition: service_started }
 
   web:
     build: ./web
     ports: ["5173:80"]
-    depends_on: [boards-api, activity-api, realtime-hub]
+    depends_on: [gateway]
 
 volumes:
   postgres-data:
